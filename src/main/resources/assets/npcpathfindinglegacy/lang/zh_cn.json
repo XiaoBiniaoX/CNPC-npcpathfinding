@@ -55,6 +55,8 @@
   "npcpathfindinglegacy.gui.scene.segmented": "适合长距离巡逻、追击和大地图移动。",
   "npcpathfindinglegacy.gui.limit.segmented": "按魔杖路径点依次移动；分段预计算后续路线，不读取未加载区块。",
   "npcpathfindinglegacy.tactics.assault": "突击",
+  "npcpathfindinglegacy.tactics.none": "无战术",
+  "npcpathfindinglegacy.tactics.none.hint": "近战沿用CNPC原生AI。远程默认原地驻守，仅目标在索敌范围内、且原地因射程或遮挡无法攻击时才接近；恢复可攻击后立即停下，不主动退避。可隔墙射击的弹道沿用原规则。混合武器进入近战距离后使用原生近战。",
   "npcpathfindinglegacy.tactics.assault.hint": "默认战术。直接接近目标，保持原版突击与攻击逻辑。",
   "npcpathfindinglegacy.tactics.flanking": "侧翼包抄",
   "npcpathfindinglegacy.tactics.flanking.hint": "前排牵制敌人，其他成员绕同一侧翼接近并攻击；适合侧面突破。",

@@ -219,6 +219,12 @@ final class MajorUpdateSelfCheck {
         return new TacticalContext(role,health,0.7,distance,20,3,visible,hurt,focused,members,1,20,7,0.8,narrow,rough);
     }
     private static void checkTactics() {
+        require(TacticType.byId(0) == TacticType.ASSAULT && TacticType.byId(19) == TacticType.CONDITIONAL_RETREAT
+            && TacticType.byId(20) == TacticType.NONE && TacticType.byId(21) == TacticType.ASSAULT,
+            "No tactics must append ID 20 without changing existing saves");
+        require(!TacticType.NONE.maneuvers() && !TacticType.ASSAULT.maneuvers()
+            && java.util.Arrays.stream(TacticType.values()).filter(TacticType::maneuvers).count() == 19,
+            "Native behaviors must not enter the custom maneuver controller");
         require(WeaponRole.classify(false,10) == WeaponRole.MELEE && WeaponRole.classify(true,0) == WeaponRole.RANGED
             && WeaponRole.classify(true,3) == WeaponRole.HYBRID, "Projectile slot and melee distance must distinguish all three weapon roles");
         require(context(WeaponRole.HYBRID,1,2,true,false,false,1,false,false).preferredRange() < 2

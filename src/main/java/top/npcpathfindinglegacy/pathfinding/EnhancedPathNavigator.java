@@ -534,7 +534,7 @@ public final class EnhancedPathNavigator extends GroundPathNavigation {
     }
 
     private CombatTactics combatTactics() {
-        if (!combatMode() || parkourRecovery.returning() || TacticsRuntime.active(npc)) return null;
+        if (!combatMode() || parkourRecovery.returning() || TacticsRuntime.active(npc) || TacticsRuntime.noTactic(npc)) return null;
         Entity threat = npc.getTarget();
         if (threat == null || !threat.isAlive() || threat.isRemoved()) return null;
         boolean retreat = npc.ais.onAttack == 1 || npc.ais.onAttack == 2

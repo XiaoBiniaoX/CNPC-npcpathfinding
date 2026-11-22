@@ -17,6 +17,6 @@ public abstract class MixinTacticalMovementGoals {
 
     @Inject(method = {"canUse", "canContinueToUse"}, at = @At("HEAD"), cancellable = true, remap = false)
     private void npcpathfindinglegacy$releaseMovementGoal(CallbackInfoReturnable<Boolean> cir) {
-        if (TacticsRuntime.active(npc)) cir.setReturnValue(false);
+        if (TacticsRuntime.active(npc) || TacticsRuntime.passiveRanged(npc)) cir.setReturnValue(false);
     }
 }
