@@ -8,13 +8,15 @@ public enum TacticType {
     AGGRESSIVE(10, false, "aggressive"), EVASIVE(11, false, "evasive"), KITING(12, false, "kiting"),
     HIT_AND_RUN(13, false, "hit_and_run"), BERSERKER(14, false, "berserker"),
     OPPORTUNISTIC(15, false, "opportunistic"), COUNTERATTACK(16, false, "counterattack"),
-    AMBUSH(17, false, "ambush"), STRAFING(18, false, "strafing"), CONDITIONAL_RETREAT(19, false, "conditional_retreat");
+    AMBUSH(17, false, "ambush"), STRAFING(18, false, "strafing"), CONDITIONAL_RETREAT(19, false, "conditional_retreat"),
+    NONE(20, false, "none");
     private final int id;
     private final boolean group;
     private final String key;
     TacticType(int id, boolean group, String key) { this.id = id; this.group = group; this.key = key; }
     public int id() { return id; }
     public boolean group() { return group; }
+    public boolean maneuvers() { return this != ASSAULT && this != NONE; }
     public String key() { return "npcpathfindinglegacy.tactics." + key; }
     public static TacticType byId(int id) { return id >= 0 && id < values().length ? values()[id] : ASSAULT; }
 }

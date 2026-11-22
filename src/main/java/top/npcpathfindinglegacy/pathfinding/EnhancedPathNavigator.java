@@ -334,6 +334,7 @@ public final class EnhancedPathNavigator extends GroundPathNavigation {
     public void tick() {
         if (!serverThread()) return;
         if (!npc.isAlive() || npc.isRemoved()) { stop(); return; }
+        if (TacticsRuntime.holdsPosition(npc)) { stop(); return; }
         tick++;
         if (retryTicks > 0) retryTicks--;
         pollWork();
@@ -530,7 +531,7 @@ public final class EnhancedPathNavigator extends GroundPathNavigation {
     }
 
     private CombatTactics combatTactics() {
-        if (!combatMode() || parkourRecovery.returning() || TacticsRuntime.active(npc)) return null;
+        if (!combatMode() || parkourRecovery.returning() || TacticsRuntime.active(npc) || TacticsRuntime.noTactic(npc)) return null;
         Entity threat = npc.getTarget();
         if (threat == null || !threat.isAlive() || threat.isRemoved()) return null;
         boolean retreat = npc.ais.onAttack == 1 || npc.ais.onAttack == 2

@@ -56,6 +56,8 @@
   "npcpathfindinglegacy.gui.limit.segmented": "Visits wand waypoints in order and precomputes the next segment without reading unloaded chunks.",
   "npcpathfindinglegacy.tactics.assault": "Assault",
   "npcpathfindinglegacy.tactics.assault.hint": "Default tactic. Preserves native pursuit and attacks.",
+  "npcpathfindinglegacy.tactics.none": "No tactics",
+  "npcpathfindinglegacy.tactics.none.hint": "Melee uses native CNPC AI. Ranged units hold still, approaching only when a target is within aggro range and cannot be attacked from here due to range or obstruction. They stop as soon as firing is possible and never retreat to gain distance. Indirect fire keeps its native visibility rules. Hybrids use native melee inside their melee switch distance.",
   "npcpathfindinglegacy.tactics.flanking": "Flanking",
   "npcpathfindinglegacy.tactics.flanking.hint": "The front element pins the enemy while the others attack through the same flank.",
   "npcpathfindinglegacy.tactics.pincer": "Pincer movement",

@@ -25,6 +25,7 @@ import top.npcpathfindinglegacy.pathfinding.GridPos;
 import top.npcpathfindinglegacy.pathfinding.GroundSurface;
 import top.npcpathfindinglegacy.pathfinding.IDataAIPathfinding;
 import top.npcpathfindinglegacy.tactics.ITacticsData;
+import top.npcpathfindinglegacy.tactics.TacticType;
 import top.npcpathfindinglegacy.tactics.TacticalPositions;
 import top.npcpathfindinglegacy.tactics.TacticsRuntime;
 import top.npcpathfindinglegacy.traffic.OrcaSolver.Agent;
@@ -66,7 +67,7 @@ public final class TrafficController {
     private static boolean enabled(EntityNPCInterface npc) {
         return NpcPathfindingConfig.enabled && npc.ais != null && npc.ais.movementType == 0
             && npc.ais instanceof IDataAIPathfinding data && (data.npcpathfindinglegacy$getMode() > 0
-                || npc.ais instanceof ITacticsData tactics && tactics.npcpathfindinglegacy$getTactic() > 0)
+                || npc.ais instanceof ITacticsData tactics && TacticType.byId(tactics.npcpathfindinglegacy$getTactic()).maneuvers())
             && npc.isAlive() && !npc.isRemoved() && !npc.isPassenger();
     }
 
@@ -130,6 +131,13 @@ public final class TrafficController {
     /** Mob.serverAiStep calls this after navigation/custom AI and immediately before MoveControl.tick. */
     public static void tick(EntityNPCInterface npc) {
         if (!server(npc)) return;
+        if (TacticsRuntime.holdsPosition(npc)) {
+            npc.getNavigation().stop(); cancel(npc);
+            npc.getMoveControl().setWantedPosition(npc.getX(),npc.getY(),npc.getZ(),0);
+            npc.setZza(0); npc.setXxa(0); npc.setYya(0); npc.setJumping(false); npc.setSprinting(false);
+            npc.setDeltaMovement(0,npc.ais.movementType == 0 ? npc.getDeltaMovement().y : 0,0);
+            return;
+        }
         WorldTraffic world = WORLDS.get(npc.level());
         if (!enabled(npc)) { if (world != null) cancel(npc); return; }
         boolean held = holdNavigation(npc);
@@ -224,7 +232,7 @@ public final class TrafficController {
         if (!server(npc)) return;
         WorldTraffic world = WORLDS.get(npc.level());
         Motion motion = world == null ? null : world.motions.get(npc.getUUID());
-        if (motion != null && motion.motionTick == npc.level().getGameTime() && motion.stopped) {
+        if (TacticsRuntime.holdsPosition(npc) || motion != null && motion.motionTick == npc.level().getGameTime() && motion.stopped) {
             npc.setJumping(false); npc.setZza(0); npc.setXxa(0);
         }
     }

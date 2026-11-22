@@ -18,6 +18,7 @@ public abstract class MixinLeapAtTargetGoal {
     @Inject(method = {"canUse", "canContinueToUse"}, at = @At("HEAD"), cancellable = true)
     private void npcpathfindinglegacy$preventWallLeap(CallbackInfoReturnable<Boolean> cir) {
         if (mob instanceof EntityNPCInterface npc && (mob.getNavigation() instanceof EnhancedPathNavigator
-            || top.npcpathfindinglegacy.tactics.TacticsRuntime.active(npc))) cir.setReturnValue(false);
+            || top.npcpathfindinglegacy.tactics.TacticsRuntime.active(npc)
+            || top.npcpathfindinglegacy.tactics.TacticsRuntime.passiveRanged(npc))) cir.setReturnValue(false);
     }
 }
