@@ -31,6 +31,7 @@ import top.npcpathfindinglegacy.pathfinding.GridPos;
 import top.npcpathfindinglegacy.pathfinding.GroundSurface;
 import top.npcpathfindinglegacy.pathfinding.IDataAIPathfinding;
 import top.npcpathfindinglegacy.tactics.ITacticsData;
+import top.npcpathfindinglegacy.tactics.TacticType;
 import top.npcpathfindinglegacy.tactics.TacticalPositions;
 import top.npcpathfindinglegacy.tactics.TacticsRuntime;
 import top.npcpathfindinglegacy.traffic.OrcaSolver.Agent;
@@ -75,7 +76,7 @@ public final class TrafficController {
     private static boolean enabled(EntityNPCInterface npc) {
         return NpcPathfindingConfig.enabled && npc.ais instanceof IDataAIPathfinding && npc.ais.movementType == 0
             && (((IDataAIPathfinding)npc.ais).npcpathfindinglegacy$getMode() > 0
-                || npc.ais instanceof ITacticsData && ((ITacticsData)npc.ais).npcpathfindinglegacy$getTactic() > 0)
+                || npc.ais instanceof ITacticsData && TacticType.byId(((ITacticsData)npc.ais).npcpathfindinglegacy$getTactic()).maneuvers())
             && npc.isEntityAlive() && !npc.isRiding();
     }
 
@@ -141,6 +142,14 @@ public final class TrafficController {
     /** Runs after route/goal updates and before the move helper consumes this tick's command. */
     public static void tick(EntityNPCInterface npc) {
         if (!server(npc)) return;
+        if (TacticsRuntime.holdsPosition(npc)) {
+            npc.getNavigator().clearPath(); cancel(npc);
+            npc.getMoveHelper().setMoveTo(npc.posX,npc.posY,npc.posZ,0);
+            npc.setMoveForward(0); npc.setMoveStrafing(0); npc.moveVertical = 0;
+            npc.setJumping(false); npc.setSprinting(false);
+            LegacyMath.motion(npc,0,npc.ais.movementType == 0 ? npc.motionY : 0,0);
+            return;
+        }
         if (!enabled(npc)) { cancel(npc); return; }
         boolean held = holdNavigation(npc);
         WorldTraffic world = WORLDS.get(npc.world);
@@ -234,7 +243,7 @@ public final class TrafficController {
     public static void afterControls(EntityNPCInterface npc) {
         if (!server(npc)) return;
         Motion motion = motion(npc);
-        if (motion != null && motion.motionTick == npc.world.getTotalWorldTime() && motion.stopped) {
+        if (TacticsRuntime.holdsPosition(npc) || motion != null && motion.motionTick == npc.world.getTotalWorldTime() && motion.stopped) {
             npc.setJumping(false); npc.setMoveForward(0); npc.setMoveStrafing(0);
         }
     }

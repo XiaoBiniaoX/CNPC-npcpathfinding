@@ -23,20 +23,21 @@ public final class SubGuiNpcTactics extends SettingsPanel implements ITextfieldL
     public SubGuiNpcTactics(DataAI ai) {
         data = (ITacticsData) ai; selected = TacticType.byId(data.npcpathfindinglegacy$getTactic());
         pathfinding = (IDataAIPathfinding) ai;
-        preview = selected; tab = selected.group() || selected == TacticType.ASSAULT ? 1 : 2;
+        preview = selected; tab = selected.group() || !selected.maneuvers() ? 1 : 2;
     }
     private List<TacticType> choices() {
-        return Arrays.stream(TacticType.values()).filter(t -> tab == 1 ? t.group()
-            : !t.group() && t != TacticType.ASSAULT).collect(java.util.stream.Collectors.toList());
+        return Arrays.stream(TacticType.values()).filter(t -> t.maneuvers() && (tab == 1 ? t.group() : !t.group()))
+            .collect(java.util.stream.Collectors.toList());
     }
     @Override public void initGui() {
         super.initGui();
-        button(0,guiLeft + 12,guiTop + 36,split() - 20,"npcpathfindinglegacy.tactics.default",selected == TacticType.ASSAULT);
         int tabWidth = (split() - 20) / 2;
+        button(0,guiLeft + 12,guiTop + 36,tabWidth - 1,"npcpathfindinglegacy.tactics.default",selected == TacticType.ASSAULT);
+        button(20,guiLeft + 12 + tabWidth,guiTop + 36,split() - 20 - tabWidth,"npcpathfindinglegacy.tactics.none",selected == TacticType.NONE);
         for (int i = 1; i <= 2; i++) button(10 + i,guiLeft + 12 + (i - 1) * tabWidth,guiTop + 62,tabWidth - 2,
             "npcpathfindinglegacy.tactics.tab." + i,i == tab);
         tactics = list(tactics,guiTop + 88,choices().stream().map(TacticType::key).collect(java.util.stream.Collectors.toList()),selected.key());
-        if (preview != TacticType.ASSAULT) {
+        if (preview.maneuvers()) {
             number(2,guiLeft + xSize - 66,guiTop + ySize - 81,data.npcpathfindinglegacy$getTacticRadius(),3,24);
             if (preview.group()) number(1,guiLeft + xSize - 66,guiTop + ySize - 104,data.npcpathfindinglegacy$getSquad(),0,9999);
         }
@@ -47,11 +48,11 @@ public final class SubGuiNpcTactics extends SettingsPanel implements ITextfieldL
         panel("ai.tacticalvariant");
         int x = right(), y = guiTop + 40;
         text(preview.key(),x,y,SELECTED);
-        int bottom = guiTop + ySize - (preview == TacticType.ASSAULT ? 66 : preview.group() ? 112 : 89);
+        int bottom = guiTop + ySize - (!preview.maneuvers() ? 66 : preview.group() ? 112 : 89);
         if (preview == TacticType.FORMATION) description(y + 19,bottom,preview.key() + ".hint",
             "npcpathfindinglegacy.tactics.weapon_hint","npcpathfindinglegacy.tactics.formation_hint");
         else description(y + 19,bottom,preview.key() + ".hint","npcpathfindinglegacy.tactics.weapon_hint");
-        if (preview != TacticType.ASSAULT) {
+        if (preview.maneuvers()) {
             text("npcpathfindinglegacy.tactics.radius",x,guiTop + ySize - 77,TEXT);
             if (preview.group()) text("npcpathfindinglegacy.tactics.squad",x,guiTop + ySize - 100,TEXT);
         }
@@ -65,6 +66,7 @@ public final class SubGuiNpcTactics extends SettingsPanel implements ITextfieldL
     }
     @Override protected void actionPerformed(GuiButton button) {
         if (button.id == 0) select(TacticType.ASSAULT);
+        else if (button.id == 20) select(TacticType.NONE);
         else if (button.id == 11 || button.id == 12) {
             GuiNpcTextField.unfocus(); tab = button.id - 10;
             preview = choices().contains(selected) ? selected : choices().get(0);

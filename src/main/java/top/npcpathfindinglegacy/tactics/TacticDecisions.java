@@ -25,6 +25,7 @@ public final class TacticDecisions {
             case STRAFING: return top.npcpathfindinglegacy.tactics.individual.Strafing.decide(context);
             case CONDITIONAL_RETREAT: return top.npcpathfindinglegacy.tactics.individual.OpportunisticRetreat.decide(context);
             case ASSAULT: return Decision.incrementPathIndex(1.3);
+            case NONE: return new Decision(0,0,1,false,true); // Runtime delegates to the native weapon goals.
             default: throw new IllegalArgumentException("Unknown tactic");
 }
     }

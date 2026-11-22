@@ -23,10 +23,30 @@ public final class TacticsRuntime {
         return state != null && state.activeMovement && npc.ais.onAttack == 0 && npc.ais.movementType == 0
             && (state.active == TacticType.FORMATION || npc.getAttackTarget() != null && npc.getAttackTarget().isEntityAlive() && !npc.getAttackTarget().isDead)
             && npc.isEntityAlive() && !npc.isBurning() && !npc.isInteracting()
-            && npc.ais instanceof ITacticsData && ((ITacticsData)(npc.ais)).npcpathfindinglegacy$getTactic() != 0
+            && npc.ais instanceof ITacticsData && TacticType.byId(((ITacticsData)npc.ais).npcpathfindinglegacy$getTactic()).maneuvers()
             && !npc.world.isRemote;
     }
-    public static boolean redirects(EntityNPCInterface npc) { return !submitting && active(npc); }
+    public static boolean noTactic(EntityNPCInterface npc) {
+        return npc.ais instanceof ITacticsData && ((ITacticsData)npc.ais).npcpathfindinglegacy$getTactic() == TacticType.NONE.id();
+    }
+    public static boolean passiveRanged(EntityNPCInterface npc) {
+        if (!noTactic(npc) || npc.world.isRemote || !npc.isEntityAlive() || npc.ais.onAttack != 0
+            || npc.inventory.getProjectile() == null) return false;
+        net.minecraft.entity.EntityLivingBase target = npc.getAttackTarget();
+        // Match CNPC's own switch to its native melee goal for hybrid weapons.
+        return target == null || npc.stats.ranged.getMeleeRange() < 1
+            || !npc.isInRange(target,npc.stats.ranged.getMeleeRange());
+    }
+    public static boolean holdsPosition(EntityNPCInterface npc) {
+        if (!passiveRanged(npc)) return false;
+        net.minecraft.entity.EntityLivingBase target = npc.getAttackTarget();
+        if (target == null || !target.isEntityAlive() || target.isDead || !npc.isInRange(target,npc.stats.aggroRange)) return true;
+        double range = npc.stats.ranged.getRange();
+        // Keep native indirect fire (type 2) valid through obstructions.
+        return npc.getDistanceSq(target.posX,target.getEntityBoundingBox().minY,target.posZ) <= range * range
+            && (npc.getEntitySenses().canSee(target) || npc.stats.ranged.getFireType() == 2);
+    }
+    public static boolean redirects(EntityNPCInterface npc) { return !submitting && (active(npc) || holdsPosition(npc)); }
     public static boolean formationMember(EntityNPCInterface npc) {
         if (!(npc.ais instanceof ITacticsData)) return false;
         int selected = ((ITacticsData)npc.ais).npcpathfindinglegacy$getTactic();
@@ -61,7 +81,7 @@ public final class TacticsRuntime {
             if (((WorldServer)(npc.world)).getTotalWorldTime() >= state.nextDecision && permitDecision((WorldServer)npc.world,npc)) top.npcpathfindinglegacy.tactics.group.FormationController.tick(npc,(ITacticsData)npc.ais);
             return;
         }
-        if (selected == TacticType.ASSAULT || npc.ais.onAttack != 0 || npc.ais.movementType != 0
+        if (!selected.maneuvers() || npc.ais.onAttack != 0 || npc.ais.movementType != 0
             || !npc.isEntityAlive() || target == null || !target.isEntityAlive() || target.isDead || npc.isBurning() || npc.isInteracting()) {
             if (state.activeMovement) { npc.getNavigator().clearPath(); TacticalPositions.release(npc.getUniqueID()); }
             state.reset(); return;

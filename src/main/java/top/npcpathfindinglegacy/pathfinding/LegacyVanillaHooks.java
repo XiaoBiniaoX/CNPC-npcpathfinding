@@ -54,7 +54,8 @@ public final class LegacyVanillaHooks {
         }
         static boolean preventLeap(Object entity) {
             EntityNPCInterface npc = npc(entity);
-            return npc != null && (npc.getNavigator() instanceof EnhancedPathNavigator || TacticsRuntime.active(npc));
+            return npc != null && (npc.getNavigator() instanceof EnhancedPathNavigator || TacticsRuntime.active(npc)
+                || TacticsRuntime.passiveRanged(npc));
         }
         static boolean preventJump(Object entity) {
             EntityNPCInterface npc = npc(entity);

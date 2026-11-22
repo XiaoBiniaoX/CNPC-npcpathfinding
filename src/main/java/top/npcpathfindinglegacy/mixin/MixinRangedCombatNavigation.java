@@ -4,6 +4,7 @@ import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.pathfinding.PathNavigate;
 import noppes.npcs.ai.EntityAIRangedAttack;
 import noppes.npcs.entity.EntityNPCInterface;
+import noppes.npcs.entity.data.DataAI;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -21,10 +22,19 @@ public abstract class MixinRangedCombatNavigation {
 
     @Inject(method = "func_75246_d", at = @At("HEAD"), remap = false)
     private void npcpathfindinglegacy$positionRangedNpc(CallbackInfo ci) {
-        if (!TacticsRuntime.active(npc) && npc.ais.onAttack == 0 && attackTarget != null && attackTarget.isEntityAlive()
+        if (TacticsRuntime.passiveRanged(npc)) {
+            if (TacticsRuntime.holdsPosition(npc)) npc.getNavigator().clearPath();
+            else npc.getNavigator().tryMoveToEntityLiving(attackTarget,1.0);
+        } else if (!TacticsRuntime.active(npc) && npc.ais.onAttack == 0 && attackTarget != null && attackTarget.isEntityAlive()
             && npc.getNavigator() instanceof EnhancedPathNavigator && ((EnhancedPathNavigator)(npc.getNavigator())).combatMode()) {
             ((EnhancedPathNavigator)(npc.getNavigator())).tryMoveToEntityLiving(attackTarget, 1.0);
         }
+    }
+
+    @Redirect(method = "func_75246_d", at = @At(value = "FIELD",
+        target = "Lnoppes/npcs/entity/data/DataAI;directLOS:Z"), remap = false)
+    private boolean npcpathfindinglegacy$skipNativeApproach(DataAI ai) {
+        return !TacticsRuntime.passiveRanged(npc) && ai.directLOS;
     }
 
     @Redirect(method = "func_75246_d", at = @At(value = "INVOKE",
@@ -39,7 +49,7 @@ public abstract class MixinRangedCombatNavigation {
     private void npcpathfindinglegacy$preserveHybridTarget(EntityNPCInterface entity, EntityLivingBase replacement) {
         EntityLivingBase current = entity.getAttackTarget();
         // Switching from ranged to melee must not discard the hybrid unit's combat target.
-        if (replacement == null && TacticsRuntime.active(entity) && current != null && current.isEntityAlive()
+        if (replacement == null && (TacticsRuntime.active(entity) || TacticsRuntime.noTactic(entity)) && current != null && current.isEntityAlive()
             && entity.stats.ranged.getMeleeRange() > 0
             && entity.isInRange(current, entity.stats.ranged.getMeleeRange())) return;
         entity.setAttackTarget(replacement);

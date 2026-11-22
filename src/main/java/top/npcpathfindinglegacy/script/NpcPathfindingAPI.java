@@ -17,7 +17,8 @@ public final class NpcPathfindingAPI {
         TACTIC_GROUP_AMBUSH = 4, TACTIC_RETREAT = 5, TACTIC_ADVANCE = 6, TACTIC_SKIRMISH = 7,
         TACTIC_FORMATION = 8, TACTIC_AUTO = 9, TACTIC_AGGRESSIVE = 10, TACTIC_EVASIVE = 11,
         TACTIC_KITING = 12, TACTIC_HIT_AND_RUN = 13, TACTIC_BERSERKER = 14, TACTIC_OPPORTUNISTIC = 15,
-        TACTIC_COUNTERATTACK = 16, TACTIC_AMBUSH = 17, TACTIC_STRAFING = 18, TACTIC_CONDITIONAL_RETREAT = 19;
+        TACTIC_COUNTERATTACK = 16, TACTIC_AMBUSH = 17, TACTIC_STRAFING = 18, TACTIC_CONDITIONAL_RETREAT = 19,
+        TACTIC_NONE = 20;
 
     public int getPathfindingMode(ICustomNpc<?> npc) {
         return ((IDataAIPathfinding)entity(npc).ais).npcpathfindinglegacy$getMode();
@@ -34,7 +35,7 @@ public final class NpcPathfindingAPI {
         return ((ITacticsData)entity(npc).ais).npcpathfindinglegacy$getTactic();
     }
     public void setTacticVariant(ICustomNpc<?> npc, int tactic) {
-        if (tactic < TACTIC_ASSAULT || tactic > TACTIC_CONDITIONAL_RETREAT) throw new IllegalArgumentException("Tactic variant must be 0..19: " + tactic);
+        if (tactic < TACTIC_ASSAULT || tactic > TACTIC_NONE) throw new IllegalArgumentException("Tactic variant must be 0..20: " + tactic);
         EntityNPCInterface entity = entity(npc);
         ITacticsData data = (ITacticsData)entity.ais;
         if (data.npcpathfindinglegacy$getTactic() == tactic) return;
