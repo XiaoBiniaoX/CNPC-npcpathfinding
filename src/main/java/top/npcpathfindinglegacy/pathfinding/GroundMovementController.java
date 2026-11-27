@@ -18,17 +18,29 @@ final class GroundMovementController {
     void reset() { ladderMotion = null; }
     boolean directMotion() { return ladderMotion != null; }
 
-    void follow() {
+    boolean followLadder() {
         reset();
+        if (navigation.nextAction() != Action.LADDER && !npc.isOnLadder()
+            && !navigation.isClimbable(navigation.currentFeetPos())
+            && !isNextNodeClimbable()) return false;
         Vec3d target = navigation.nextPosition();
-        if (navigation.nextAction() == Action.LADDER || npc.isOnLadder()) {
-            double dx = target.x - npc.posX, dz = target.z - npc.posZ;
-            double dy = target.y - npc.getEntityBoundingBox().minY;
-            ladderMotion = new Vec3d(MathHelper.clamp(dx * 0.4, -0.12, 0.12),
-                MathHelper.clamp(dy * 0.6, -0.12, 0.22), MathHelper.clamp(dz * 0.4, -0.12, 0.12));
-            applyLadder();
-            return;
-        }
+        double dx = target.x - npc.posX, dz = target.z - npc.posZ;
+        double dy = target.y - npc.getEntityBoundingBox().minY;
+        ladderMotion = new Vec3d(MathHelper.clamp(dx * 0.4, -0.12, 0.12),
+            MathHelper.clamp(dy * 0.6, -0.12, 0.22), MathHelper.clamp(dz * 0.4, -0.12, 0.12));
+        applyLadder();
+        return true;
+    }
+
+    private boolean isNextNodeClimbable() {
+        if (navigation.getPath() == null || navigation.getPath().isFinished()) return false;
+        net.minecraft.pathfinding.PathPoint point = navigation.getPath().getPathPointFromIndex(
+            navigation.getPath().getCurrentPathIndex());
+        return navigation.isClimbable(new net.minecraft.util.math.BlockPos(point.x,point.y,point.z));
+    }
+
+    void follow() {
+        Vec3d target = navigation.nextPosition();
         boolean sprint = navigation.maySprint() && (navigation.chaseEntity() != null || navigation.combatMode())
             && navigation.nextAction() == Action.WALK && !npc.collidedHorizontally;
         npc.setSprinting(sprint);

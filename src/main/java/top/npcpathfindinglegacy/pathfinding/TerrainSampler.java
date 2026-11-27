@@ -43,14 +43,23 @@ final class TerrainSampler {
         boolean snow = GroundSurface.snowHeight(level,pos) >= 0;
         if (shape.isEmpty() || snow || ladder || interactableDoor(state)
             || NpcPathfindingConfig.isWhitelisted(state.getBlock())) flags |= TerrainSnapshot.BODY;
-        if (!shape.isEmpty() && !snow) {
+        if (!shape.isEmpty() && (flags & TerrainSnapshot.BODY) == 0) {
             AxisAlignedBB bounds = shape.bounds();
-            if (bounds.maxY >= 0.4 && bounds.maxY <= 1.01) flags |= TerrainSnapshot.SUPPORT;
+            if (!ladder && bounds.maxY >= 0.4 && bounds.maxY <= 1.01) flags |= TerrainSnapshot.SUPPORT;
             if (!ladder) {
                 if (state.isSideSolid(level, pos, EnumFacing.NORTH)) flags |= TerrainSnapshot.WALL_NORTH;
                 if (state.isSideSolid(level, pos, EnumFacing.SOUTH)) flags |= TerrainSnapshot.WALL_SOUTH;
                 if (state.isSideSolid(level, pos, EnumFacing.WEST)) flags |= TerrainSnapshot.WALL_WEST;
                 if (state.isSideSolid(level, pos, EnumFacing.EAST)) flags |= TerrainSnapshot.WALL_EAST;
+            }
+        }
+        // A fence, wall, or closed gate can extend into this air cell from below.
+        if ((flags & TerrainSnapshot.BODY) != 0) {
+            BlockPos below = pos.down();
+            if (loaded(below)) {
+                Shape lowerShape = LegacyCollision.shape(level.getBlockState(below),level,below,npc);
+                if (!lowerShape.isEmpty() && lowerShape.bounds().maxY > 1.0
+                    && lowerShape.bounds().minY < 2.0) flags &= ~TerrainSnapshot.BODY;
             }
         }
         return flags;

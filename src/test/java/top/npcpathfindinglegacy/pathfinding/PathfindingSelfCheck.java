@@ -90,6 +90,12 @@ public final class PathfindingSelfCheck {
         ladders.floor();
         for (int x = 1; x < 5; x++) for (int y = 1; y <= 4; y++) ladders.set(x, y, 0, SOLID);
         for (int y = 1; y <= 4; y++) ladders.set(0, y, 0, TerrainSnapshot.BODY | TerrainSnapshot.LADDER);
+        TerrainSnapshot ladderTerrain = ladders.freeze();
+        GridPos aboveLadderBase = new GridPos(0, 2, 0);
+        require(ladderTerrain.standable(aboveLadderBase, true)
+            && !ladderTerrain.standable(aboveLadderBase, false)
+            && !ladderTerrain.fullSupport(aboveLadderBase),
+            "A ladder is climbable occupancy, not ordinary floor support");
         PlannedRoute ladderRoute = plan(ladders, OPTIMAL, start, new GridPos(4, 5, 0), top.npcpathfindinglegacy.compat.Immutable.set());
         require(ladderRoute != null && ladderRoute.reached()
             && ladderRoute.steps().stream().anyMatch(s -> s.action() == Action.LADDER), "Optimal mode must climb ladders");
@@ -99,6 +105,35 @@ public final class PathfindingSelfCheck {
         require(combatLadder != null && combatLadder.reached()
             && combatLadder.steps().stream().anyMatch(s -> s.action() == Action.LADDER),
             "Combat mode must retain ladder routes");
+        Fixture ladderApproach = new Fixture(7, 9, 3);
+        ladderApproach.floor();
+        for (int y = 1; y <= 4; y++) {
+            ladderApproach.set(3, y, 1, SOLID);
+            ladderApproach.set(2, y, 1, TerrainSnapshot.BODY | TerrainSnapshot.LADDER);
+        }
+        GridPos belowWall = new GridPos(1, 1, 1), aboveWall = new GridPos(3, 5, 1);
+        for (int mode : new int[]{1, 3, 4, 5, 7}) {
+            RoutePlanner.Settings settings = new RoutePlanner.Settings(mode, 50, 50, 4, 8, 5000);
+            PlannedRoute approachedLadder = plan(ladderApproach, settings, belowWall,
+                aboveWall, top.npcpathfindinglegacy.compat.Immutable.set());
+            require(approachedLadder != null && approachedLadder.reached()
+                && approachedLadder.steps().stream().anyMatch(s -> s.action() == Action.LADDER),
+                "Ladder-capable mode " + mode + " must approach a ladder from the ground and climb");
+        }
+
+        Fixture fence = new Fixture(9, 6, 7);
+        fence.floor();
+        for (int z = 0; z < 6; z++) fence.set(4, 1, z, 0); // Non-empty collision shape; no BODY occupancy.
+        GridPos fenceStart = new GridPos(1, 1, 3), fenceGoal = new GridPos(7, 1, 3);
+        for (int mode = 1; mode <= 7; mode++) {
+            RoutePlanner.Settings settings = new RoutePlanner.Settings(mode, 50, 50, 4, 8, 5000);
+            PlannedRoute aroundFence = plan(fence, settings, fenceStart, fenceGoal,
+                top.npcpathfindinglegacy.compat.Immutable.set());
+            require(aroundFence != null && aroundFence.reached(),
+                "Pathfinding mode " + mode + " must find a route around fence collision");
+            require(aroundFence.steps().stream().noneMatch(s -> s.position().x() == 4
+                && s.position().z() < 6), "Pathfinding mode " + mode + " must not enter fence cells");
+        }
         Fixture diagonalGap = new Fixture(3, 8, 3);
         diagonalGap.set(0, 0, 0, SOLID); diagonalGap.set(1, 0, 1, SOLID);
         PlannedRoute cornerGap = plan(diagonalGap, WALL, start, new GridPos(1, 1, 1), top.npcpathfindinglegacy.compat.Immutable.set());

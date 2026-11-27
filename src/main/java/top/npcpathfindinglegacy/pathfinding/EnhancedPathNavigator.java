@@ -366,6 +366,7 @@ public final class EnhancedPathNavigator extends PathNavigateGround {
         followRoute();
         if (path == null || path.isFinished()) return;
         if (wallMode) wallMovement.follow();
+        else if (groundMovement.followLadder()) trafficDirectMotion = true;
         else if (mode == 3 || mode >= 5) groundMovement.follow();
         else if (combatMode() && nextAction() != Action.PARKOUR && nextAction() != Action.STEP) groundMovement.follow();
         else {
@@ -513,7 +514,8 @@ public final class EnhancedPathNavigator extends PathNavigateGround {
     public void applyPostAiMovementLock() {
         if (!serverThread() || TrafficController.overridesMovement(npc)) return;
         if (wallMode) wallMovement.applyPostAiMovement();
-        else if (mode == 3 || mode >= 5 || (combatMode() && !legacyMovement.busy())) groundMovement.applyPostAiMovement();
+        else if (groundMovement.directMotion() || mode == 3 || mode >= 5
+            || (combatMode() && !legacyMovement.busy())) groundMovement.applyPostAiMovement();
         else if (recoveryTicks > 0) {
             haltMovement(); top.npcpathfindinglegacy.compat.LegacyMath.motion(npc,recoveryMotion.x, top.npcpathfindinglegacy.compat.LegacyMath.motion(npc).y, recoveryMotion.z);
             npc.velocityChanged = true;
