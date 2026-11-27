@@ -99,6 +99,37 @@ public final class PathfindingSelfCheck {
         require(combatLadder != null && combatLadder.reached()
             && combatLadder.steps().stream().anyMatch(s -> s.action() == Action.LADDER),
             "Combat mode must retain ladder routes");
+        for (int mode = 1; mode <= 7; mode++) {
+            RoutePlanner.Settings settings = new RoutePlanner.Settings(mode, 50, 50, 4, 8, 5000);
+            PlannedRoute route = plan(ladders, settings, start, new GridPos(4, 5, 0), Set.of());
+            require(route != null && route.reached(), "Every enhanced mode must route up the ladder/wall fixture: " + mode);
+            Action climbAction = mode == 2 ? Action.WALL : Action.LADDER;
+            require(route.steps().stream().anyMatch(step -> step.action() == climbAction),
+                "Mode " + mode + " must use its supported climbing transition");
+        }
+        require(TerrainSnapshot.hasSupportTop(0.0625),
+            "A low collision top such as carpet or a pressure plate must count as support");
+        require(!TerrainSnapshot.hasSupportTop(1.5),
+            "A fence must not be treated as a floor");
+
+        Fixture fence = new Fixture(9, 8, 5);
+        fence.floor();
+        fence.set(4, 1, 2, 0); fence.set(4, 2, 2, 0); // Tall fence collision occupies the cell.
+        TerrainSnapshot fenceTerrain = fence.freeze();
+        GridPos fenceStart = new GridPos(1, 1, 2), fenceGoal = new GridPos(7, 1, 2);
+        for (int mode = 1; mode <= 7; mode++) {
+            PlannedRoute route = new RoutePlanner(fenceTerrain,
+                new RoutePlanner.Settings(mode, 50, 50, 4, 8, 5000), Set.of()).search(fenceStart, fenceGoal, 0);
+            require(route != null && route.reached(), "Mode " + mode + " must find a route around a fence");
+            require(route.steps().stream().noneMatch(step -> step.position().x() == 4
+                && step.position().z() == 2 && step.position().y() == 1),
+                "Mode " + mode + " must not route through the fence");
+            for (int i = 1; i < route.steps().size(); i++) {
+                GridPos from = route.steps().get(i - 1).position(), to = route.steps().get(i).position();
+                if (from.y() == to.y() && route.steps().get(i).action() == Action.WALK)
+                    require(fenceTerrain.groundLineClear(from, to), "Mode " + mode + " shortcut must keep clearance around the fence");
+            }
+        }
         Fixture diagonalGap = new Fixture(3, 8, 3);
         diagonalGap.set(0, 0, 0, SOLID); diagonalGap.set(1, 0, 1, SOLID);
         PlannedRoute cornerGap = plan(diagonalGap, WALL, start, new GridPos(1, 1, 1), Set.of());

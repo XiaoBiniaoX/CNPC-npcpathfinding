@@ -46,7 +46,14 @@ public final class RoutePlanner {
     }
 
     public PlannedRoute search(GridPos requestedStart, GridPos goal, int accuracy) {
-        if (settings.mode() == 6) return new JumpPointPlanner(terrain, settings.maxNodes(),tieSeed).search(requestedStart, goal);
+        if (settings.mode() == 6) {
+            PlannedRoute jps = new JumpPointPlanner(terrain, settings.maxNodes(), tieSeed).search(requestedStart, goal);
+            if (jps != null) return jps;
+            // JPS is limited to uniform, level terrain; use ordinary cost-aware routing for steps and ladders.
+            Settings fallback = new Settings(3, settings.walkTendency(), settings.jumpTendency(),
+                settings.parkourGap(), settings.maxDrop(), settings.maxNodes());
+            return new RoutePlanner(terrain, fallback, failedEdges, null, tieSeed).search(requestedStart, goal, accuracy);
+        }
         GridPos start = snapStart(requestedStart);
         if (start == null) return null;
         PriorityQueue<SearchNode> open = new PriorityQueue<>(Comparator.comparingDouble(SearchNode::f)

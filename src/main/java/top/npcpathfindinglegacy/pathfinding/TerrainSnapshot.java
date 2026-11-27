@@ -72,6 +72,8 @@ public final class TerrainSnapshot {
         return supportHeights[(y * sizeZ + z) * sizeX + x] == 1000;
     }
 
+    static boolean hasSupportTop(double top) { return top > 0 && top <= 1.01; }
+
     public boolean groundLineClear(GridPos from, GridPos to) {
         if (from.y() != to.y()) return false;
         int samples = Math.max(1, (int) Math.ceil(Math.sqrt(from.distanceSquared(to)) * 10));

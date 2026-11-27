@@ -48,8 +48,7 @@ final class TerrainSampler {
         if (shape.isEmpty() || snow || ladder || interactableDoor(state)
             || NpcPathfindingConfig.isWhitelisted(state.getBlock())) flags |= TerrainSnapshot.BODY;
         if (!shape.isEmpty() && !snow) {
-            AABB bounds = shape.bounds();
-            if (bounds.maxY >= 0.4 && bounds.maxY <= 1.01) flags |= TerrainSnapshot.SUPPORT;
+            if (TerrainSnapshot.hasSupportTop(shape.bounds().maxY)) flags |= TerrainSnapshot.SUPPORT;
             if (!ladder) {
                 if (state.isFaceSturdy(level, pos, Direction.NORTH)) flags |= TerrainSnapshot.WALL_NORTH;
                 if (state.isFaceSturdy(level, pos, Direction.SOUTH)) flags |= TerrainSnapshot.WALL_SOUTH;
