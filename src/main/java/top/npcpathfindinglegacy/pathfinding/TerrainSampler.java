@@ -42,20 +42,27 @@ final class TerrainSampler {
         int flags = ladder ? TerrainSnapshot.LADDER : 0;
         if (water) {
             if (npc.ais != null && npc.ais.canSwim) flags |= TerrainSnapshot.BODY | TerrainSnapshot.WATER;
-            return flags;
-        }
-        boolean snow = GroundSurface.snowHeight(level,pos) >= 0;
-        if (shape.isEmpty() || snow || ladder || interactableDoor(state)
-            || NpcPathfindingConfig.isWhitelisted(state.getBlock())) flags |= TerrainSnapshot.BODY;
-        if (!shape.isEmpty() && !snow) {
-            AABB bounds = shape.bounds();
-            if (bounds.maxY >= 0.4 && bounds.maxY <= 1.01) flags |= TerrainSnapshot.SUPPORT;
-            if (!ladder) {
+        } else {
+            boolean snow = GroundSurface.snowHeight(level,pos) >= 0;
+            if (shape.isEmpty() || snow || ladder || interactableDoor(state)
+                || NpcPathfindingConfig.isWhitelisted(state.getBlock())) flags |= TerrainSnapshot.BODY;
+            // A climbable/openable thin shape is not a floor or a parkour landing.
+            if (!shape.isEmpty() && (flags & TerrainSnapshot.BODY) == 0) {
+                AABB bounds = shape.bounds();
+                if (!ladder && bounds.maxY >= 0.4 && bounds.maxY <= 1.01) flags |= TerrainSnapshot.SUPPORT;
                 if (state.isFaceSturdy(level, pos, Direction.NORTH)) flags |= TerrainSnapshot.WALL_NORTH;
                 if (state.isFaceSturdy(level, pos, Direction.SOUTH)) flags |= TerrainSnapshot.WALL_SOUTH;
                 if (state.isFaceSturdy(level, pos, Direction.WEST)) flags |= TerrainSnapshot.WALL_WEST;
                 if (state.isFaceSturdy(level, pos, Direction.EAST)) flags |= TerrainSnapshot.WALL_EAST;
             }
+        }
+        // Fences, walls and closed gates reach into the cell above. Keep that cell
+        // blocked in the same conservative grid used by walking, shortcuts and jumps.
+        BlockPos below = pos.below();
+        if ((flags & TerrainSnapshot.BODY) != 0 && loaded(below)) {
+            VoxelShape lowerShape = level.getBlockState(below).getCollisionShape(level, below);
+            if (!lowerShape.isEmpty() && lowerShape.bounds().maxY > 1.0
+                && lowerShape.bounds().minY < 2.0) flags &= ~TerrainSnapshot.BODY;
         }
         return flags;
     }

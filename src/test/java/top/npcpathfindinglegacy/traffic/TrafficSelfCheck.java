@@ -125,27 +125,35 @@ public final class TrafficSelfCheck {
     private static void deadlocks() {
         DeadlockRecovery r = new DeadlockRecovery();
         for (int tick = 0; tick <= 400; tick++) {
-            r.update(A,tick * 0.1,0,true,false,null,0,tick);
-            require(r.update(B,0,0,true,true,A,0,tick) == DeadlockRecovery.Action.NONE,"Healthy queuing must never trigger a replan");
+            r.update(A,tick * 0.1,0,0,true,false,null,0,tick);
+            require(r.update(B,0,0,0,true,true,A,0,tick) == DeadlockRecovery.Action.NONE,"Healthy queuing must never trigger a replan");
         }
         r = new DeadlockRecovery();
-        r.update(A,0,0,true,true,B,1,0); r.update(B,0,0,true,true,C,0,0); r.update(C,0,0,true,true,A,0,0);
+        r.update(A,0,0,0,true,true,B,1,0); r.update(B,0,0,0,true,true,C,0,0); r.update(C,0,0,0,true,true,A,0,0);
         require(C.equals(r.cycleVictim(A,0)),"A wait cycle must choose one deterministic lower-priority victim");
-        require(r.update(A,0,0,true,true,B,1,40) == DeadlockRecovery.Action.NONE,"Non-victim must keep its place");
-        require(r.update(B,0,0,true,true,C,0,40) == DeadlockRecovery.Action.NONE,"Only one NPC may yield");
-        require(r.update(C,0,0,true,true,A,0,40) == DeadlockRecovery.Action.LOCAL,"First failure attempts a local detour");
-        r.update(A,0,0,true,true,B,1,80); r.update(B,0,0,true,true,C,0,80);
-        require(r.update(C,0,0,true,true,A,0,80) == DeadlockRecovery.Action.BACKOFF,"Persistent cycle temporarily backs off its victim");
+        require(r.update(A,0,0,0,true,true,B,1,40) == DeadlockRecovery.Action.NONE,"Non-victim must keep its place");
+        require(r.update(B,0,0,0,true,true,C,0,40) == DeadlockRecovery.Action.NONE,"Only one NPC may yield");
+        require(r.update(C,0,0,0,true,true,A,0,40) == DeadlockRecovery.Action.LOCAL,"First failure attempts a local detour");
+        r.update(A,0,0,0,true,true,B,1,80); r.update(B,0,0,0,true,true,C,0,80);
+        require(r.update(C,0,0,0,true,true,A,0,80) == DeadlockRecovery.Action.BACKOFF,"Persistent cycle temporarily backs off its victim");
         r = new DeadlockRecovery();
         int full = 0; long previous = -1000;
         for (int tick = 0; tick < 800; tick++) {
-            var action = r.update(A,0,0,true,false,null,0,tick);
+            var action = r.update(A,0,0,0,true,false,null,0,tick);
             if (tick < 160) require(action != DeadlockRecovery.Action.FULL_PATH,"No full search before multiple failed local recoveries");
             if (action == DeadlockRecovery.Action.FULL_PATH) {
                 require(tick - previous >= 200,"Full paths must have at least a ten-second cooldown"); previous = tick; full++;
             }
         }
         require(full > 0 && full <= 4,"A persistent failure must eventually replan at a bounded rate");
+        for (double direction : new double[]{-1,1}) {
+            r = new DeadlockRecovery();
+            for (int tick = 0; tick < 240; tick++) require(
+                r.update(A,0,direction * tick * 0.08,0,true,false,null,0,tick) == DeadlockRecovery.Action.NONE,
+                "Ascending and descending ladders must count as progress even without horizontal movement");
+            require(r.update(A,0,direction * 239 * 0.08,0,true,false,null,0,300) == DeadlockRecovery.Action.LOCAL,
+                "Actually stalled climbing must still trigger recovery");
+        }
     }
     private static void require(boolean valid, String message) { if (!valid) throw new AssertionError(message); }
 }

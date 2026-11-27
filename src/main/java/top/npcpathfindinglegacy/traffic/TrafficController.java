@@ -147,7 +147,7 @@ public final class TrafficController {
         var control = npc.getMoveControl();
         boolean moving = !npc.getNavigation().isDone() || control.hasWanted() && control.getSpeedModifier() > 0;
         if (!moving && motion.maneuver.isEmpty()) {
-            world.recovery.update(npc.getUUID(),npc.getX(),npc.getZ(),false,false,null,priority(npc),now);
+            world.recovery.update(npc.getUUID(),npc.getX(),npc.getY(),npc.getZ(),false,false,null,priority(npc),now);
             motion.stopped = motion.direct = false; return;
         }
         if (now >= motion.maneuverUntil) motion.maneuver.clear();
@@ -202,7 +202,7 @@ public final class TrafficController {
             npc.position().add(velocity.x() * 2,0,velocity.z() * 2))) velocity = Velocity.ZERO;
         if (!maneuvering) {
             boolean impeded = held || velocity.length() < maxSpeed * 0.35;
-            DeadlockRecovery.Action action = world.recovery.update(npc.getUUID(),npc.getX(),npc.getZ(),moving,
+            DeadlockRecovery.Action action = world.recovery.update(npc.getUUID(),npc.getX(),npc.getY(),npc.getZ(),moving,
                 held && world.reservations.waitingForProgress(npc.getUUID(),now),impeded ? blocker : null,priority(npc),now);
             if (motion.permission.retreat() || action == DeadlockRecovery.Action.BACKOFF) {
                 world.reservations.yield(npc.getUUID(),now + 80);

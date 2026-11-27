@@ -5,7 +5,7 @@ import net.minecraft.world.phys.Vec3;
 import noppes.npcs.entity.EntityNPCInterface;
 import top.npcpathfindinglegacy.pathfinding.PlannedRoute.Action;
 
-/** Cost-aware ground/ladder mode. Ordinary steps use Minecraft's normal jump control. */
+/** Shared ladder control and cost-aware walking. Ordinary steps use Minecraft's jump control. */
 final class GroundMovementController {
     private final EnhancedPathNavigator navigation;
     private final EntityNPCInterface npc;
@@ -18,17 +18,22 @@ final class GroundMovementController {
     void reset() { ladderMotion = null; }
     boolean directMovement() { return ladderMotion != null; }
 
-    void follow() {
+    boolean followLadder() {
         reset();
+        if (navigation.nextAction() != Action.LADDER && !npc.onClimbable()
+            && !navigation.isClimbable(navigation.currentFeetPos())
+            && !navigation.isClimbable(navigation.getPath().getNextNodePos())) return false;
         Vec3 target = navigation.nextPosition();
-        if (navigation.nextAction() == Action.LADDER || npc.onClimbable()) {
-            double dx = target.x - npc.getX(), dz = target.z - npc.getZ();
-            double dy = target.y - npc.getBoundingBox().minY;
-            ladderMotion = new Vec3(Mth.clamp(dx * 0.4, -0.12, 0.12),
-                Mth.clamp(dy * 0.6, -0.12, 0.22), Mth.clamp(dz * 0.4, -0.12, 0.12));
-            applyLadder();
-            return;
-        }
+        double dx = target.x - npc.getX(), dz = target.z - npc.getZ();
+        double dy = target.y - npc.getBoundingBox().minY;
+        ladderMotion = new Vec3(Mth.clamp(dx * 0.4, -0.12, 0.12),
+            Mth.clamp(dy * 0.6, -0.12, 0.22), Mth.clamp(dz * 0.4, -0.12, 0.12));
+        applyLadder();
+        return true;
+    }
+
+    void follow() {
+        Vec3 target = navigation.nextPosition();
         boolean sprint = navigation.maySprint() && (navigation.chaseEntity() != null || navigation.combatMode())
             && navigation.nextAction() == Action.WALK && !npc.horizontalCollision;
         npc.setSprinting(sprint);

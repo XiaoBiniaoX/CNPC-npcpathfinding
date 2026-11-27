@@ -67,10 +67,6 @@ final class LegacyMovementController {
         double horizontal = Math.sqrt(dx * dx + dz * dz);
         int dy = point.y - feetY;
 
-        if (this.handleLadder(point, target, dy)) {
-            return;
-        }
-
         if (this.jumpCooldown <= 0
             && this.npc.onGround()
             && this.isParkourTransition(point, horizontal, dy)) {
@@ -102,31 +98,6 @@ final class LegacyMovementController {
 
         this.faceToward(target.x, target.z);
         this.handleFlatChaseJump(target, feetY);
-    }
-
-    private boolean handleLadder(Node point, Vec3 target, int dy) {
-        BlockPos feet = BlockPos.containing(
-            Mth.floor(this.npc.getX()),
-            Mth.floor(this.npc.getBoundingBox().minY + 0.05D),
-            Mth.floor(this.npc.getZ())
-        );
-        BlockPos node = new BlockPos(point.x, point.y, point.z);
-        if (!this.npc.onClimbable() && !this.navigation.isClimbable(feet) && !this.navigation.isClimbable(node)) {
-            return false;
-        }
-
-        double moveY = dy > 0 ? 0.22D : (dy < 0 ? -0.12D : 0.05D);
-        double dx = target.x - this.npc.getX();
-        double dz = target.z - this.npc.getZ();
-        double length = Math.sqrt(dx * dx + dz * dz);
-        double scale = length > 1.0E-4D ? Math.min(0.12D, length) / length : 0.0D;
-        this.haltMoveHelper();
-        this.setMotionX(dx * scale);
-        this.setMotionY(moveY);
-        this.setMotionZ(dz * scale);
-        this.npc.hasImpulse = true;
-        this.faceToward(target.x, target.z);
-        return true;
     }
 
     private boolean isParkourTransition(Node point, double horizontal, int dy) {

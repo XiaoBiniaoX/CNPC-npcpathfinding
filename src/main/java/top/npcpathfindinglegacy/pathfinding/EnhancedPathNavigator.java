@@ -370,6 +370,7 @@ public final class EnhancedPathNavigator extends GroundPathNavigation {
         followRoute();
         if (path == null || path.isDone()) return;
         if (wallMode) wallMovement.follow();
+        else if (groundMovement.followLadder()) return;
         else if (mode == 3 || mode >= 5) groundMovement.follow();
         else if (combatMode() && nextAction() != Action.PARKOUR && nextAction() != Action.STEP) groundMovement.follow();
         else {
@@ -510,7 +511,8 @@ public final class EnhancedPathNavigator extends GroundPathNavigation {
         if (!serverThread()) return;
         if (TrafficController.overridesMovement(npc)) return;
         if (wallMode) wallMovement.applyPostAiMovement();
-        else if (mode == 3 || mode >= 5 || (combatMode() && !legacyMovement.busy())) groundMovement.applyPostAiMovement();
+        else if (groundMovement.directMovement() || mode == 3 || mode >= 5
+            || (combatMode() && !legacyMovement.busy())) groundMovement.applyPostAiMovement();
         else if (recoveryTicks > 0) {
             haltMovement(); npc.setDeltaMovement(recoveryMotion.x, npc.getDeltaMovement().y, recoveryMotion.z);
             npc.hasImpulse = true;

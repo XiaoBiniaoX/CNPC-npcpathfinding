@@ -10,7 +10,7 @@ import java.util.UUID;
 public final class DeadlockRecovery {
     public enum Action { NONE, LOCAL, BACKOFF, FULL_PATH }
     private static final class Track {
-        double x, z, goodDistance;
+        double x, y, z, goodDistance;
         long progressed, nextCheck, fullAfter, touched, forcedUntil;
         int failures, priority;
         UUID blocker;
@@ -18,14 +18,15 @@ public final class DeadlockRecovery {
     }
     private final Map<UUID, Track> tracks = new HashMap<>();
 
-    public Action update(UUID id, double x, double z, boolean moving, boolean queued,
+    public Action update(UUID id, double x, double y, double z, boolean moving, boolean queued,
                          UUID blocker, int priority, long now) {
         Track track = tracks.computeIfAbsent(id, key -> new Track());
         track.touched = now; track.blocker = blocker; track.priority = priority;
-        double distance = Math.hypot(x - track.x, z - track.z);
+        double dx = x - track.x, dy = y - track.y, dz = z - track.z;
+        double distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
         if (!track.initialized || !moving || distance >= 0.2) {
             boolean hadPosition = track.initialized;
-            track.initialized = true; track.x = x; track.z = z; track.progressed = now;
+            track.initialized = true; track.x = x; track.y = y; track.z = z; track.progressed = now;
             if (hadPosition && distance >= 0.2) track.goodDistance += distance;
             if (!moving || track.goodDistance >= 1.5) { track.failures = 0; track.goodDistance = 0; }
         }
