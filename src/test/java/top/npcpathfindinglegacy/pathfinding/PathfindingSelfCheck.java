@@ -18,6 +18,7 @@ public final class PathfindingSelfCheck {
         top.npcpathfindinglegacy.traffic.TrafficSelfCheck.run();
         DefaultPathfindingSelfCheck.run();
         MajorUpdateSelfCheck.run();
+        WallRouteSelfCheck.run();
         for (int tendency = 0; tendency <= 100; tendency++) {
             for (int rise = 0; rise <= 1; rise++) {
                 double velocity = JumpTrajectoryPlanner.parkourVelocity(tendency, rise);
@@ -52,8 +53,8 @@ public final class PathfindingSelfCheck {
         PlannedRoute climb = plan(ledge, WALL, start, goal, Set.of());
         require(climb != null && climb.reached(), "Wall mode must reach a ledge without ladders");
         require(climb.steps().stream().anyMatch(s -> s.action() == Action.WALL), "Wall climbing must be represented");
-        require(climb.steps().stream().noneMatch(s -> s.action() == Action.PARKOUR || s.action() == Action.LADDER),
-            "Wall mode must not generate parkour or ladder transitions");
+        require(climb.steps().stream().noneMatch(s -> s.action() == Action.PARKOUR),
+            "Wall mode must not generate parkour transitions");
         PlannedRoute onWall = plan(ledge, WALL, new GridPos(0, 2, 0), goal, Set.of());
         require(onWall != null && onWall.reached() && onWall.steps().get(0).action() == Action.WALL,
             "Replanning from mid-wall must keep the initial attachment");
@@ -103,8 +104,9 @@ public final class PathfindingSelfCheck {
             RoutePlanner.Settings settings = new RoutePlanner.Settings(mode, 50, 50, 4, 8, 5000);
             PlannedRoute route = plan(ladders, settings, start, new GridPos(4, 5, 0), Set.of());
             require(route != null && route.reached(), "Every enhanced mode must route up the ladder/wall fixture: " + mode);
-            Action climbAction = mode == 2 ? Action.WALL : Action.LADDER;
-            require(route.steps().stream().anyMatch(step -> step.action() == climbAction),
+            int currentMode = mode;
+            require(route.steps().stream().anyMatch(step -> step.action() == Action.LADDER
+                || currentMode == 2 && step.action() == Action.WALL),
                 "Mode " + mode + " must use its supported climbing transition");
         }
         require(TerrainSnapshot.hasSupportTop(0.0625),
@@ -143,6 +145,78 @@ public final class PathfindingSelfCheck {
         TerrainSnapshot body = sideCollision.freeze();
         require(body.jumpBodyClear(1.5, 1, 1.5) && !body.jumpBodyClear(1.8, 1, 1.5),
             "Jump collision must include the body beyond its center cell");
+
+        byte[] narrowZBlocks = new byte[5 * 4 * 5];
+        Arrays.fill(narrowZBlocks, (byte)TerrainSnapshot.BODY);
+        narrowZBlocks[(1 * 5 + 2) * 5 + 1] = 0;
+        TerrainSnapshot longNarrow = new TerrainSnapshot(new GridPos(0, 0, 0), 5, 4, 5,
+            2, 1, 0, false, narrowZBlocks, 2.0, 0.6, 1.8, null, null);
+        require(longNarrow.bodyClear(new GridPos(1, 1, 1)) && longNarrow.jumpBodyClear(1.5, 1, 1.5),
+            "A long, narrow hitbox must not be expanded to a square along Z");
+        byte[] wideXBlocks = new byte[5 * 4 * 5];
+        Arrays.fill(wideXBlocks, (byte)TerrainSnapshot.BODY);
+        wideXBlocks[(1 * 5 + 1) * 5 + 2] = 0;
+        TerrainSnapshot wideX = new TerrainSnapshot(new GridPos(0, 0, 0), 5, 4, 5,
+            2, 1, 0, false, wideXBlocks, 2.0, 0.6, 1.8, null, null);
+        require(!wideX.bodyClear(new GridPos(1, 1, 1)) && !wideX.jumpBodyClear(1.5, 1, 1.5),
+            "A long hitbox must retain its actual X-axis clearance requirements");
+        byte[] heightBlocks = new byte[5 * 4 * 5];
+        Arrays.fill(heightBlocks, (byte)TerrainSnapshot.BODY);
+        heightBlocks[(2 * 5 + 1) * 5 + 1] = 0;
+        TerrainSnapshot shortBody = new TerrainSnapshot(new GridPos(0, 0, 0), 5, 4, 5,
+            1, 0, 0, false, heightBlocks, 0.6, 0.6, 0.8, null, null);
+        TerrainSnapshot tallBody = new TerrainSnapshot(new GridPos(0, 0, 0), 5, 4, 5,
+            3, 0, 0, false, heightBlocks, 0.6, 0.6, 2.5, null, null);
+        require(shortBody.bodyClear(new GridPos(1, 1, 1)) && shortBody.jumpBodyClear(1.5, 1, 1.5)
+            && !tallBody.bodyClear(new GridPos(1, 1, 1)) && !tallBody.jumpBodyClear(1.5, 1, 1.5),
+            "Short and tall NPC hitboxes must use their actual vertical clearance");
+
+        byte[] wideLadderBlocks = new byte[5 * 5 * 5];
+        for (int x = 2; x <= 4; x++) {
+            wideLadderBlocks[(0 * 5 + 2) * 5 + x] = (byte)TerrainSnapshot.SUPPORT;
+            for (int y = 1; y <= 3; y++) wideLadderBlocks[(y * 5 + 2) * 5 + x] = (byte)TerrainSnapshot.BODY;
+        }
+        for (int y = 0; y <= 3; y++) wideLadderBlocks[(y * 5 + 2) * 5 + 1]
+            = (byte)(TerrainSnapshot.SUPPORT | TerrainSnapshot.WALL_EAST);
+        for (int y = 1; y <= 3; y++) wideLadderBlocks[(y * 5 + 2) * 5 + 2]
+            = (byte)(TerrainSnapshot.BODY | TerrainSnapshot.LADDER);
+        java.util.Map<GridPos, TerrainSnapshot.NodeOffset> ladderOffsets = new java.util.HashMap<>();
+        for (int y = 1; y <= 3; y++) ladderOffsets.put(new GridPos(2, y, 2), new TerrainSnapshot.NodeOffset(0.3885, 0));
+        TerrainSnapshot wideLadder = new TerrainSnapshot(new GridPos(0, 0, 0), 5, 5, 5,
+            false, wideLadderBlocks, 1.4, 0.9, 0.6, null, null, ladderOffsets);
+        require(!wideLadder.jumpBodyClear(2.5, 1, 2.5)
+            && wideLadder.bodyClear(new GridPos(2, 1, 2))
+            && wideLadder.standable(new GridPos(2, 1, 2), true),
+            "A model wide along X must clear the backing wall using the open-side ladder anchor");
+        PlannedRoute wideLadderRoute = new RoutePlanner(wideLadder, OPTIMAL, Set.of())
+            .search(new GridPos(3, 1, 2), new GridPos(2, 3, 2), 0);
+        require(wideLadderRoute != null && wideLadderRoute.reached()
+            && wideLadderRoute.steps().size() >= 3
+            && wideLadderRoute.steps().get(1).action() == Action.WALK
+            && wideLadderRoute.steps().stream().anyMatch(step -> step.action() == Action.LADDER),
+            "A wide model must enter the ladder from the open side, then climb upward");
+
+        byte[] wideWallBlocks = new byte[5 * 5 * 5];
+        for (int x = 2; x <= 4; x++) {
+            wideWallBlocks[(0 * 5 + 2) * 5 + x] = (byte)TerrainSnapshot.SUPPORT;
+            for (int y = 1; y <= 3; y++) wideWallBlocks[(y * 5 + 2) * 5 + x] = (byte)TerrainSnapshot.BODY;
+        }
+        for (int y = 0; y <= 3; y++) wideWallBlocks[(y * 5 + 2) * 5 + 1]
+            = (byte)(TerrainSnapshot.SUPPORT | TerrainSnapshot.WALL_EAST);
+        java.util.Map<GridPos, TerrainSnapshot.NodeOffset> wallOffsets = new java.util.HashMap<>();
+        for (int y = 1; y <= 3; y++) wallOffsets.put(new GridPos(2, y, 2), new TerrainSnapshot.NodeOffset(0.201, 0));
+        TerrainSnapshot wideWall = new TerrainSnapshot(new GridPos(0, 0, 0), 5, 5, 5,
+            false, wideWallBlocks, 1.4, 0.9, 0.6, null, null, wallOffsets);
+        require(!wideWall.jumpBodyClear(2.5, 1, 2.5)
+            && wideWall.bodyClear(new GridPos(2, 1, 2))
+            && wideWall.wallSupported(new GridPos(2, 1, 2))
+            && Math.abs(wideWall.point(new GridPos(2, 1, 2)).x() - 2.701) < 1.0E-6,
+            "A wide model must clear the wall with its open-side wall anchor");
+        PlannedRoute wideWallRoute = new RoutePlanner(wideWall, WALL, Set.of())
+            .search(new GridPos(2, 1, 2), new GridPos(2, 3, 2), 0);
+        require(wideWallRoute != null && wideWallRoute.reached()
+            && wideWallRoute.steps().stream().anyMatch(step -> step.action() == Action.WALL),
+            "Explicit wall mode must let a wide non-default model climb a wall");
 
         Fixture detour = new Fixture(9, 7, 5);
         detour.floor();

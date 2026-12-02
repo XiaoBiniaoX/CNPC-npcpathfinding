@@ -34,6 +34,12 @@ public final class NpcPathfindingAPI {
     public int getTacticVariant(ICustomNpc<?> npc) {
         return ((ITacticsData)entity(npc).ais).npcpathfindinglegacy$getTactic();
     }
+    public int getWallPreference(ICustomNpc<?> npc) {
+        return ((IDataAIPathfinding)entity(npc).ais).npcpathfindinglegacy$getWallPreference();
+    }
+    public void setWallPreference(ICustomNpc<?> npc, int preference) {
+        ((IDataAIPathfinding)entity(npc).ais).npcpathfindinglegacy$setWallPreference(preference);
+    }
     public void setTacticVariant(ICustomNpc<?> npc, int tactic) {
         if (tactic < TACTIC_ASSAULT || tactic > TACTIC_NONE) throw new IllegalArgumentException("Tactic variant must be 0..20: " + tactic);
         EntityNPCInterface entity = entity(npc);

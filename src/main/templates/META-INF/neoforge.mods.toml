@@ -39,6 +39,6 @@ config="mixins.npcpathfindinglegacy.json"
 [[dependencies.${mod_id}]]
     modId="cnpcplus"
     type="required"
-    versionRange="[4.0.5,)"
+    versionRange="[4.1.0,)"
     ordering="AFTER"
     side="BOTH"

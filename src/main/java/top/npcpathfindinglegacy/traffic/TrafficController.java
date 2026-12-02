@@ -33,7 +33,7 @@ import top.npcpathfindinglegacy.traffic.OrcaSolver.Velocity;
 
 /** Server adapter. All world, entity, collision and navigation access is confined to the server thread. */
 public final class TrafficController {
-    private record Shape(int width, int height) {}
+    private record Shape(int widthX, int widthZ, int height) {}
     private record Sample(int kind, long expires) {}
     private record ScanKey(Shape shape, GridPos seed, UUID requester) {}
     private static final class Geometry {
@@ -112,8 +112,7 @@ public final class TrafficController {
             else { world.reservations.cancel(npc.getUUID()); motion.region = 0; }
         } else if (region == 0) {
             Geometry geometry = geometry(world,npc,now);
-            ScanKey key = new ScanKey(new Shape((int)Math.ceil(npc.getBbWidth() * 10),
-                (int)Math.ceil(npc.getBbHeight() * 10)),seed,npc.getUUID());
+            ScanKey key = new ScanKey(shape(npc),seed,npc.getUUID());
             if (!geometry.scans.containsKey(key) && geometry.scans.size() >= 8) {
                 motion.permission = new PathReservationManager.Permission(false,null,false); return true;
             }
@@ -303,8 +302,13 @@ public final class TrafficController {
     }
 
     private static Geometry geometry(WorldTraffic world, EntityNPCInterface npc, long now) {
-        Shape shape = new Shape((int)Math.ceil(npc.getBbWidth() * 10),(int)Math.ceil(npc.getBbHeight() * 10));
+        Shape shape = shape(npc);
         Geometry result = world.geometry.computeIfAbsent(shape,key -> new Geometry()); result.touched = now; return result;
+    }
+    private static Shape shape(EntityNPCInterface npc) {
+        var bounds = npc.getBoundingBox();
+        return new Shape((int)Math.ceil(bounds.getXsize() * 10),
+            (int)Math.ceil(bounds.getZsize() * 10), (int)Math.ceil(bounds.getYsize() * 10));
     }
     private static void processScans(ServerLevel level, WorldTraffic world, long now) {
         int visits = world.scans.size(), budget = 48;

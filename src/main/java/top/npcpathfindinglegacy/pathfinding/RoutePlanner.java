@@ -15,7 +15,10 @@ import top.npcpathfindinglegacy.pathfinding.PlannedRoute.Step;
 /** Bounded A* over immutable input. This class never reads Minecraft state. */
 public final class RoutePlanner {
     public record Settings(int mode, int walkTendency, int jumpTendency,
-                           int parkourGap, int maxDrop, int maxNodes) {
+                           int parkourGap, int maxDrop, int maxNodes, int wallPreference) {
+        public Settings(int mode, int walkTendency, int jumpTendency, int parkourGap, int maxDrop, int maxNodes) {
+            this(mode, walkTendency, jumpTendency, parkourGap, maxDrop, maxNodes, 3);
+        }
         public boolean wallMode() { return mode == 2; }
         public boolean optimalMode() { return mode == 3; }
         public boolean combatMode() { return mode == 4; }
@@ -23,7 +26,7 @@ public final class RoutePlanner {
         public boolean parkourEnabled() { return (mode == 1 || mode == 4) && parkourGap > 0; }
     }
     private record SearchNode(GridPos pos, SearchNode parent, Action action, double g, double f) {}
-    private record Move(GridPos to, Action action, double cost) {}
+    record Move(GridPos to, Action action, double cost) {}
     private final TerrainSnapshot terrain;
     private final Settings settings;
     private final Set<Edge> failedEdges;
@@ -41,11 +44,13 @@ public final class RoutePlanner {
         this.terrain = terrain;
         this.settings = settings;
         this.failedEdges = Set.copyOf(failedEdges);
-        this.tactics = settings.combatMode() ? tactics : null;
+        this.tactics = settings.combatMode() || settings.wallMode() ? tactics : null;
         this.tieSeed = tieSeed;
     }
 
     public PlannedRoute search(GridPos requestedStart, GridPos goal, int accuracy) {
+        if (settings.wallMode()) return new WallRoutePlanner(terrain, settings, failedEdges, tactics, tieSeed)
+            .search(requestedStart, goal, accuracy);
         if (settings.mode() == 6) {
             PlannedRoute jps = new JumpPointPlanner(terrain, settings.maxNodes(), tieSeed).search(requestedStart, goal);
             if (jps != null) return jps;
@@ -128,7 +133,7 @@ public final class RoutePlanner {
             || (settings.wallMode() && terrain.wallSupported(pos));
     }
 
-    private List<Move> movesFrom(GridPos from) {
+    List<Move> movesFrom(GridPos from) {
         List<Move> moves = new ArrayList<>(24);
         boolean grounded = terrain.standable(from, !settings.wallMode());
         for (int[] d : TerrainSnapshot.HORIZONTAL) {

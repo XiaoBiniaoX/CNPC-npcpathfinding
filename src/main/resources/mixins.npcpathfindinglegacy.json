@@ -5,6 +5,8 @@
   "package": "top.npcpathfindinglegacy.mixin",
   "mixins": [
     "MixinDataAI",
+    "MixinDataDisplay",
+    "MixinModelData",
     "MixinDefaultPathfindingSave",
     "MixinDefaultPathfindingGet",
     "MixinNpcWandDefaultPathfinding",

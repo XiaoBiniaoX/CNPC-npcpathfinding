@@ -146,8 +146,10 @@ public final class TacticalPositions {
     }
 
     public static boolean standable(EntityNPCInterface npc, BlockPos pos) {
+        AABB bounds = npc.getBoundingBox();
+        double widthX = bounds.getXsize(), widthZ = bounds.getZsize(), height = bounds.getYsize();
         if (!(npc.level() instanceof ServerLevel level) || pos.getY() <= level.getMinBuildHeight()
-            || pos.getY() + npc.getBbHeight() >= level.getMaxBuildHeight() || !level.hasChunkAt(pos)) return false;
+            || pos.getY() + height >= level.getMaxBuildHeight() || !level.hasChunkAt(pos)) return false;
         var support = level.getBlockState(pos.below());
         if (!support.isFaceSturdy(level, pos.below(), net.minecraft.core.Direction.UP)
             || !support.getFluidState().isEmpty()
@@ -157,9 +159,9 @@ public final class TacticalPositions {
             || support.is(net.minecraft.world.level.block.Blocks.CAMPFIRE)
             || support.is(net.minecraft.world.level.block.Blocks.SOUL_CAMPFIRE)) return false;
         double floor=top.npcpathfindinglegacy.pathfinding.GroundSurface.bodyY(level,pos);
-        AABB body = new AABB(pos.getX() + 0.5 - npc.getBbWidth() / 2, floor + 1.0E-5,
-            pos.getZ() + 0.5 - npc.getBbWidth() / 2, pos.getX() + 0.5 + npc.getBbWidth() / 2,
-            floor + npc.getBbHeight(), pos.getZ() + 0.5 + npc.getBbWidth() / 2);
+        AABB body = new AABB(pos.getX() + 0.5 - widthX / 2, floor + 1.0E-5,
+            pos.getZ() + 0.5 - widthZ / 2, pos.getX() + 0.5 + widthX / 2,
+            floor + height, pos.getZ() + 0.5 + widthZ / 2);
         for (int x = (int) Math.floor(body.minX); x <= (int) Math.floor(body.maxX); x++)
             for (int z = (int) Math.floor(body.minZ); z <= (int) Math.floor(body.maxZ); z++)
                 if (!level.hasChunkAt(new BlockPos(x, pos.getY(), z))) return false;

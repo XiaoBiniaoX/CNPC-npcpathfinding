@@ -19,7 +19,8 @@ import noppes.npcs.entity.EntityNPCInterface;
 /** Bounded shared fields. Capture is server-thread only; workers receive primitive arrays. */
 public final class FlowFieldService {
     private static final int SIZE = 33;
-    private record Key(ResourceLocation dimension, int faction, int squad, int x, int y, int z, int width, int height) {}
+    private record Key(ResourceLocation dimension, int faction, int squad, int x, int y, int z,
+                       int widthX, int widthZ, int height) {}
     private static final class Work {
         final int[] heights = new int[SIZE * SIZE];
         int cursor;
@@ -49,8 +50,11 @@ public final class FlowFieldService {
         });
         int gx = Math.floorDiv(fieldAnchor.getX(), 4) * 4 + 2;
         int gz = Math.floorDiv(fieldAnchor.getZ(), 4) * 4 + 2;
+        AABB bounds = npc.getBoundingBox();
         Key key = new Key(level.dimension().location(), npc.getFaction().id, squad, gx, fieldAnchor.getY(), gz,
-            Math.max(1, (int) Math.ceil(npc.getBbWidth() * 10)), Math.max(1, (int) Math.ceil(npc.getBbHeight() * 10)));
+            Math.max(1, (int) Math.ceil(bounds.getXsize() * 10)),
+            Math.max(1, (int) Math.ceil(bounds.getZsize() * 10)),
+            Math.max(1, (int) Math.ceil(bounds.getYsize() * 10)));
         if (Math.abs(npc.getX() - gx) > 15 || Math.abs(npc.getZ() - gz) > 15) return destination;
         Work work = FIELDS.get(key);
         if (work == null) {
@@ -113,7 +117,7 @@ public final class FlowFieldService {
             if (level == null || time - work.touched > 80) { idle++; continue; }
             int cursor = work.cursor++;
             work.heights[cursor] = sample(level,key.x() - 16 + cursor % SIZE,key.y(),key.z() - 16 + cursor / SIZE,
-                key.width() / 10.0,key.height() / 10.0);
+                key.widthX() / 10.0,key.widthZ() / 10.0,key.height() / 10.0);
             sampled++; idle = 0;
         }
     }
@@ -127,7 +131,8 @@ public final class FlowFieldService {
         return best;
     }
 
-    private static int sample(ServerLevel level, int x, int desiredY, int z, double width, double height) {
+    private static int sample(ServerLevel level, int x, int desiredY, int z,
+                              double widthX, double widthZ, double height) {
         for (int d = 0; d <= 3; d++) for (int sign : new int[]{1, -1}) {
             int y = desiredY + d * sign;
             BlockPos feet = new BlockPos(x, y, z);
@@ -142,8 +147,8 @@ public final class FlowFieldService {
                 || support.is(net.minecraft.world.level.block.Blocks.CAMPFIRE)
                 || support.is(net.minecraft.world.level.block.Blocks.SOUL_CAMPFIRE)) continue;
             double floor=top.npcpathfindinglegacy.pathfinding.GroundSurface.bodyY(level,feet);
-            AABB body = new AABB(x + 0.5 - width / 2, floor + 1.0E-5, z + 0.5 - width / 2,
-                x + 0.5 + width / 2, floor + height, z + 0.5 + width / 2);
+            AABB body = new AABB(x + 0.5 - widthX / 2, floor + 1.0E-5, z + 0.5 - widthZ / 2,
+                x + 0.5 + widthX / 2, floor + height, z + 0.5 + widthZ / 2);
             boolean loaded = true;
             for (int px = (int) Math.floor(body.minX); px <= (int) Math.floor(body.maxX); px++)
                 for (int pz = (int) Math.floor(body.minZ); pz <= (int) Math.floor(body.maxZ); pz++)
