@@ -1,0 +1,58 @@
+package top.npcpathfindinglegacy.attachment.mixin;
+
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.Pose;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+import noppes.npcs.entity.EntityNPCInterface;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+import top.npcpathfindinglegacy.attachment.*;
+
+@Mixin(value = Entity.class, priority = 1100)
+public abstract class MixinEntityAttachment {
+    @Unique private Vec3 npcpathfindinglegacy$refreshFoot;
+    @Inject(method = "refreshDimensions", at = @At("HEAD"))
+    private void npcpathfindinglegacy$rememberFoot(CallbackInfo ci) {
+        if ((Object)this instanceof EntityNPCInterface npc && AttachmentState.of(npc).sideways()) npcpathfindinglegacy$refreshFoot = npc.position();
+    }
+    @Inject(method = "refreshDimensions", at = @At("RETURN"))
+    private void npcpathfindinglegacy$rebuildSurfaceBox(CallbackInfo ci) {
+        if ((Object)this instanceof EntityNPCInterface npc && AttachmentState.of(npc).sideways()) {
+            Vec3 foot = npcpathfindinglegacy$refreshFoot;
+            if (foot != null) npc.setPos(foot.x, foot.y, foot.z);
+        }
+        npcpathfindinglegacy$refreshFoot = null;
+    }
+    @Inject(method = "getBoundingBoxForPose", at = @At("RETURN"), cancellable = true)
+    private void npcpathfindinglegacy$surfacePose(Pose pose, CallbackInfoReturnable<AABB> cir) {
+        if ((Object)this instanceof EntityNPCInterface npc && AttachmentState.of(npc).sideways())
+            cir.setReturnValue(npc.getDimensions(pose).makeBoundingBox(npc.position()));
+    }
+    @Inject(method = "getEyePosition()Lnet/minecraft/world/phys/Vec3;", at = @At("HEAD"), cancellable = true)
+    private void npcpathfindinglegacy$surfaceEye(CallbackInfoReturnable<Vec3> cir) {
+        if ((Object)this instanceof EntityNPCInterface npc && AttachmentState.of(npc).sideways()) cir.setReturnValue(AttachmentState.of(npc).eyePosition());
+    }
+    @Inject(method = "getEyePosition(F)Lnet/minecraft/world/phys/Vec3;", at = @At("HEAD"), cancellable = true)
+    private void npcpathfindinglegacy$surfaceInterpolatedEye(float partial, CallbackInfoReturnable<Vec3> cir) {
+        if ((Object)this instanceof EntityNPCInterface npc && AttachmentState.of(npc).sideways()) {
+            Vec3 offset = AttachmentState.of(npc).eyePosition().subtract(npc.position());
+            cir.setReturnValue(npc.getPosition(partial).add(offset));
+        }
+    }
+    @Inject(method = "getEyeY", at = @At("HEAD"), cancellable = true)
+    private void npcpathfindinglegacy$surfaceEyeY(CallbackInfoReturnable<Double> cir) {
+        if ((Object)this instanceof EntityNPCInterface npc && AttachmentState.of(npc).sideways()) cir.setReturnValue(AttachmentState.of(npc).eyePosition().y);
+    }
+    @Inject(method = "getViewVector", at = @At("RETURN"), cancellable = true)
+    private void npcpathfindinglegacy$surfaceLook(float partial, CallbackInfoReturnable<Vec3> cir) {
+        if ((Object)this instanceof EntityNPCInterface npc && AttachmentState.of(npc).sideways()) {
+            Vec3 look = cir.getReturnValue(); var v = AttachmentState.of(npc).up().toWorld(look.x, look.y, look.z);
+            cir.setReturnValue(new Vec3(v.x(), v.y(), v.z()));
+        }
+    }
+}

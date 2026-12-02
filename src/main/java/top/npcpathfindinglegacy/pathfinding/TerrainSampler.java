@@ -1,5 +1,7 @@
 package top.npcpathfindinglegacy.pathfinding;
 
+import java.util.HashMap;
+import java.util.Map;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.tags.BlockTags;
@@ -13,6 +15,9 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import noppes.npcs.entity.EntityNPCInterface;
 import top.npcpathfindinglegacy.NpcPathfindingConfig;
+import top.npcpathfindinglegacy.attachment.AttachmentState;
+import top.npcpathfindinglegacy.attachment.SurfaceSnapshot;
+import top.npcpathfindinglegacy.attachment.SupportDirection;
 
 /** All world queries live here and must run on the logical server thread. */
 final class TerrainSampler {
@@ -20,6 +25,9 @@ final class TerrainSampler {
     private final Level level;
 
     TerrainSampler(EntityNPCInterface npc, Level level) { this.npc = npc; this.level = level; }
+    private AABB planningBody() {
+        return ((IDataAIPathfinding)npc.ais).npcpathfindinglegacy$getMode() == 2 ? AttachmentState.of(npc).localBox() : npc.getBoundingBox();
+    }
 
     boolean loaded(BlockPos pos) {
         return pos != null && pos.getY() >= level.getMinBuildHeight()
@@ -68,27 +76,18 @@ final class TerrainSampler {
     }
 
     boolean bodyClear(BlockPos feet) {
-        int height = bodyHeight(), radius = bodyRadius();
-        double floor=GroundSurface.bodyY(level,feet);
-        for (int y = 0; y < height; y++) {
-            for (int dx = -radius; dx <= radius; dx++) {
-                for (int dz = -radius; dz <= radius; dz++) {
-                    BlockPos cell=feet.offset(dx,y,dz);
+        double floor = GroundSurface.bodyY(level, feet);
+        AABB body = planningBody();
+        TerrainSnapshot.NodeOffset offset = nodeOffset(feet);
+        double halfX = body.getXsize() / 2, halfZ = body.getZsize() / 2;
+        for (int y = feet.getY(); y <= (int)Math.floor(floor + body.getYsize() - 1.0E-6); y++) {
+            for (int x = (int)Math.floor(feet.getX() + 0.5 + offset.x() - halfX + 1.0E-6); x <= (int)Math.floor(feet.getX() + 0.5 + offset.x() + halfX - 1.0E-6); x++) {
+                for (int z = (int)Math.floor(feet.getZ() + 0.5 + offset.z() - halfZ + 1.0E-6); z <= (int)Math.floor(feet.getZ() + 0.5 + offset.z() + halfZ - 1.0E-6); z++) {
+                    BlockPos cell = new BlockPos(x, y, z);
                     double snow=GroundSurface.snowHeight(level,cell);
                     if ((classify(cell)&TerrainSnapshot.BODY)==0 || snow>0 && cell.getY()+snow>floor+1.0E-6) return false;
                 }
             }
-        }
-        double snow = GroundSurface.snowHeight(level,feet);
-        if (snow > 0) {
-            double base = feet.getY()+snow;
-            int top = (int)Math.floor(base+npc.getBbHeight()-1.0E-6);
-            for (int y=feet.getY(); y<=top; y++)
-                for (int dx=-radius; dx<=radius; dx++) for (int dz=-radius; dz<=radius; dz++) {
-                    BlockPos pos=feet.offset(dx,y-feet.getY(),dz);
-                    if ((classify(pos)&TerrainSnapshot.BODY)==0
-                        || GroundSurface.snowHeight(level,pos)>0 && pos.getY()+GroundSurface.snowHeight(level,pos)>base+1.0E-6) return false;
-                }
         }
         return true;
     }
@@ -105,6 +104,49 @@ final class TerrainSampler {
         return ((classify(feet) | classify(feet.below())) & TerrainSnapshot.LADDER) != 0;
     }
 
+    private TerrainSnapshot.NodeOffset nodeOffset(BlockPos feet) {
+        BlockPos rung = (classify(feet) & TerrainSnapshot.LADDER) != 0 ? feet : feet.below();
+        boolean ladder = (classify(rung) & TerrainSnapshot.LADDER) != 0;
+        boolean wallMode = ((IDataAIPathfinding) npc.ais).npcpathfindinglegacy$getMode() == 2;
+        if (!ladder && !wallMode) return TerrainSnapshot.NodeOffset.ZERO;
+        AABB body = planningBody();
+        Direction wall = null;
+        double surface = 0;
+        if (ladder) {
+            VoxelShape shape = level.getBlockState(rung).getCollisionShape(level, rung);
+            if (!shape.isEmpty()) {
+                AABB bounds = shape.bounds();
+                if (bounds.getXsize() < 0.5 && bounds.getZsize() >= 0.5) {
+                    wall = bounds.minX < 0.5 ? Direction.WEST : Direction.EAST;
+                    surface = wall == Direction.WEST ? bounds.maxX : 1 - bounds.minX;
+                } else if (bounds.getZsize() < 0.5 && bounds.getXsize() >= 0.5) {
+                    wall = bounds.minZ < 0.5 ? Direction.NORTH : Direction.SOUTH;
+                    surface = wall == Direction.NORTH ? bounds.maxZ : 1 - bounds.minZ;
+                }
+            } else wall = wallDirection(rung); // Vines have no collision plate.
+        } else {
+            int walls = wallMask(feet);
+            double x = 0, z = 0;
+            for (int i = 0; i < TerrainSnapshot.HORIZONTAL.length; i++) {
+                if ((walls & (1 << i)) == 0) continue;
+                int[] d = TerrainSnapshot.HORIZONTAL[i];
+                double half = (d[0] != 0 ? body.getXsize() : body.getZsize()) / 2;
+                double distance = Math.max(0, half + 0.001 - 0.5);
+                x -= d[0] * distance; z -= d[1] * distance;
+            }
+            return new TerrainSnapshot.NodeOffset(x, z);
+        }
+        if (wall == null) return TerrainSnapshot.NodeOffset.ZERO;
+        double half = (wall == Direction.WEST || wall == Direction.EAST ? body.getXsize() : body.getZsize()) / 2;
+        double distance = Math.max(0, surface + half + 0.001 - 0.5);
+        return new TerrainSnapshot.NodeOffset(-wall.getStepX() * distance, -wall.getStepZ() * distance);
+    }
+
+    Vec3 nodePosition(BlockPos feet) {
+        TerrainSnapshot.NodeOffset offset = nodeOffset(feet);
+        return new Vec3(feet.getX() + 0.5 + offset.x(), standY(feet), feet.getZ() + 0.5 + offset.z());
+    }
+
     double standY(BlockPos feet) {
         if (GroundSurface.snowHeight(level,feet) >= 0) return GroundSurface.bodyY(level,feet);
         BlockPos support = feet.below();
@@ -118,8 +160,31 @@ final class TerrainSampler {
     }
 
     BlockPos feetPosition(Entity entity) {
+        if (entity == npc && ((IDataAIPathfinding)npc.ais).npcpathfindinglegacy$getMode() == 2) {
+            AttachmentState state = AttachmentState.of(npc);
+            SupportDirection up = state.up();
+            return BlockPos.containing(npc.getX() + up.x * 0.05, npc.getY() + up.y * 0.05, npc.getZ() + up.z * 0.05);
+        }
         double actualY = entity.getBoundingBox().minY;
         BlockPos pos = BlockPos.containing(entity.getX(), actualY + 0.05, entity.getZ());
+        // A registry model can extend beyond a climb cell while its center stays clear of the wall.
+        if (entity == npc) {
+            boolean wallMode = ((IDataAIPathfinding) npc.ais).npcpathfindinglegacy$getMode() == 2;
+            AABB body = entity.getBoundingBox();
+            BlockPos closest = pos;
+            double distance = wallMode ? Double.MAX_VALUE : 0.09;
+            for (int x = (int)Math.floor(body.minX); x <= (int)Math.floor(body.maxX); x++) {
+                for (int z = (int)Math.floor(body.minZ); z <= (int)Math.floor(body.maxZ); z++) {
+                    BlockPos candidate = new BlockPos(x, pos.getY(), z);
+                    BlockPos attachment = wallMode && wallDirection(candidate) == null ? candidate.below() : candidate;
+                    if (!ladder(candidate) && !(wallMode && wallDirection(attachment) != null && bodyClear(candidate))) continue;
+                    Vec3 target = nodePosition(wallMode ? attachment : candidate);
+                    double dx = target.x - entity.getX(), dz = target.z - entity.getZ();
+                    if (dx * dx + dz * dz <= distance) { distance = dx * dx + dz * dz; closest = candidate; }
+                }
+            }
+            if (!closest.equals(pos)) return closest;
+        }
         if (entity.onGround() && (classify(pos) & TerrainSnapshot.SUPPORT) != 0) {
             pos = pos.above();
         }
@@ -155,18 +220,37 @@ final class TerrainSampler {
     }
 
     Direction wallDirection(BlockPos feet) {
+        int mask = wallMask(feet);
+        return mask == 0 ? null : new Direction[]{Direction.NORTH, Direction.SOUTH, Direction.WEST, Direction.EAST}[Integer.numberOfTrailingZeros(mask)];
+    }
+
+    private int wallMask(BlockPos feet) {
         Direction[] directions = {Direction.NORTH, Direction.SOUTH, Direction.WEST, Direction.EAST};
         int[] faces = {TerrainSnapshot.WALL_SOUTH, TerrainSnapshot.WALL_NORTH,
                        TerrainSnapshot.WALL_EAST, TerrainSnapshot.WALL_WEST};
+        int mask = 0;
         for (int i = 0; i < directions.length; i++) {
             BlockPos side = feet.relative(directions[i]);
-            if (((classify(side) | classify(side.above())) & faces[i]) != 0) return directions[i];
+            if (((classify(side) | classify(side.above())) & faces[i]) != 0) mask |= 1 << i;
         }
-        return null;
+        if (Integer.bitCount(mask) > 1) {
+            int first = Integer.numberOfTrailingZeros(mask);
+            for (int i = first + 1; i < directions.length; i++) {
+                if ((mask & (1 << i)) == 0) continue;
+                BlockPos corner = feet.relative(directions[first]).relative(directions[i]);
+                int required = faces[first] | faces[i];
+                if (i == (first ^ 1) || ((classify(corner) | classify(corner.above())) & required) != required) mask &= ~(1 << i);
+            }
+        }
+        return mask;
     }
 
     BlockPos resolveTarget(BlockPos requested, boolean wallMode) {
-        if (!loaded(requested) || standable(requested, !wallMode)) return requested;
+        if (wallMode) {
+            for (SupportDirection up : SupportDirection.values()) if (surfaceValid(requested, up)) return requested;
+        }
+        if (!loaded(requested) || standable(requested, true)
+            || wallMode && bodyClear(requested) && wallDirection(requested) != null) return requested;
         BlockPos best = null;
         double score = Double.MAX_VALUE;
         for (int radius = 0; radius <= 2; radius++) {
@@ -175,7 +259,8 @@ final class TerrainSampler {
                     if (radius > 0 && Math.max(Math.abs(dx), Math.abs(dz)) != radius) continue;
                     for (int dy = -3; dy <= 3; dy++) {
                         BlockPos candidate = requested.offset(dx, dy, dz);
-                        if (!standable(candidate, !wallMode)) continue;
+                        if (!standable(candidate, true) && !(wallMode && java.util.Arrays.stream(SupportDirection.values())
+                            .anyMatch(up -> surfaceValid(candidate, up)))) continue;
                         double cost = candidate.distSqr(requested) + Math.abs(dy) * 0.35;
                         if (cost < score) { score = cost; best = candidate; }
                     }
@@ -186,8 +271,7 @@ final class TerrainSampler {
         return requested;
     }
 
-    int bodyHeight() { return Math.max(1, Math.min(8, (int) Math.ceil(npc.getBbHeight()))); }
-    int bodyRadius() { return Math.max(0, Math.min(4, (int) Math.ceil((npc.getBbWidth() - 1) / 2.0))); }
+    int bodyHeight() { return Math.max(1, (int)Math.ceil(planningBody().getYsize())); }
 
     boolean groundLineClear(Vec3 from, Vec3 to) {
         if (Math.abs(from.y - to.y) > 0.05) return false;
@@ -196,9 +280,8 @@ final class TerrainSampler {
             Vec3 point = from.lerp(to, i / (double) samples);
             BlockPos feet = BlockPos.containing(point.x, point.y + 0.05, point.z);
             if (!standable(feet, false) || Math.abs(standY(feet) - point.y) > 0.05) return false;
-            AABB body = new AABB(point.x - npc.getBbWidth() / 2, point.y + 1.0E-5,
-                point.z - npc.getBbWidth() / 2, point.x + npc.getBbWidth() / 2,
-                point.y + npc.getBbHeight(), point.z + npc.getBbWidth() / 2);
+            AABB body = npc.getBoundingBox().move(point.x - npc.getX(), point.y - npc.getBoundingBox().minY,
+                point.z - npc.getZ()).deflate(1.0E-5);
             for (int x = (int) Math.floor(body.minX); x <= (int) Math.floor(body.maxX); x++) {
                 for (int z = (int) Math.floor(body.minZ); z <= (int) Math.floor(body.maxZ); z++) {
                     if (!loaded(new BlockPos(x, feet.getY(), z))) return false;
@@ -211,14 +294,42 @@ final class TerrainSampler {
 
     Builder begin(BlockPos start, BlockPos goal) { return new Builder(start, goal); }
 
+    private boolean surfaceValid(BlockPos cell, SupportDirection up) {
+        Vec3 foot = up == SupportDirection.UP ? new Vec3(cell.getX() + 0.5, standY(cell) + 0.001, cell.getZ() + 0.5)
+            : new Vec3(cell.getX() + 0.5 - up.x * 0.499, cell.getY() + 0.5 - up.y * 0.499, cell.getZ() + 0.5 - up.z * 0.499);
+        return AttachmentState.of(npc).valid(foot, up);
+    }
+
+    boolean climbLineClear(BlockPos from, BlockPos to, boolean ladder) {
+        int walls = wallMask(from) & wallMask(to);
+        if (!ladder && walls == 0) return false;
+        Vec3 a = nodePosition(from), b = nodePosition(to);
+        int samples = Math.max(1, (int)Math.ceil(a.distanceTo(b) * 10));
+        for (int i = 0; i <= samples; i++) {
+            double t = i / (double)samples;
+            BlockPos cell = BlockPos.containing(from.getX() + 0.5 + (to.getX() - from.getX()) * t,
+                from.getY() + (to.getY() - from.getY()) * t + 1.0E-6,
+                from.getZ() + 0.5 + (to.getZ() - from.getZ()) * t);
+            if (!bodyClear(cell) || (ladder ? !ladder(cell) : (walls &= wallMask(cell)) == 0)) return false;
+            Vec3 point = a.lerp(b, t);
+            if (!level.noCollision(npc, npc.getBoundingBox().move(point.x - npc.getX(),
+                point.y - npc.getBoundingBox().minY, point.z - npc.getZ()).deflate(1.0E-5))) return false;
+        }
+        return true;
+    }
+
     final class Builder {
         private final GridPos minimum;
-        private final int sizeX, sizeY, sizeZ, height, radius;
+        private final int sizeX, sizeY, sizeZ;
         private final boolean swimming;
         private final byte[] blocks;
         private final byte[] sightBlocked;
         private final short[] supportHeights;
-        private final double width, actualHeight;
+        private final Map<GridPos, TerrainSnapshot.NodeOffset> nodeOffsets = new HashMap<>();
+        private final boolean wallMode;
+        private final Map<GridPos, SurfaceSnapshot.Cell> surfaceCells = new HashMap<>();
+        private final SupportDirection startUp;
+        private final double width, actualHeight, depth;
         private int cursor;
 
         Builder(BlockPos start, BlockPos goal) {
@@ -233,11 +344,15 @@ final class TerrainSampler {
                 Math.max(start.getY(), goal.getY()) + 5 + bodyHeight()));
             minimum = new GridPos(minX, minY, minZ);
             sizeX = maxX - minX + 1; sizeY = Math.max(1, maxY - minY + 1); sizeZ = maxZ - minZ + 1;
-            height = bodyHeight(); radius = bodyRadius(); swimming = npc.ais != null && npc.ais.canSwim;
+            swimming = npc.ais != null && npc.ais.canSwim;
             blocks = new byte[sizeX * sizeY * sizeZ];
-            width = npc.getBbWidth(); actualHeight = npc.getBbHeight();
+            AABB body = ((IDataAIPathfinding)npc.ais).npcpathfindinglegacy$getMode() == 2
+                ? AttachmentState.of(npc).localBox() : npc.getBoundingBox();
+            width = body.getXsize(); actualHeight = body.getYsize(); depth = body.getZsize();
             int mode = ((IDataAIPathfinding) npc.ais).npcpathfindinglegacy$getMode();
-            sightBlocked = mode == 4 || mode == 5 ? new byte[blocks.length] : null;
+            wallMode = mode == 2;
+            startUp = wallMode ? AttachmentState.of(npc).up() : SupportDirection.UP;
+            sightBlocked = mode == 2 || mode == 4 || mode == 5 ? new byte[blocks.length] : null;
             supportHeights = new short[blocks.length];
         }
 
@@ -248,6 +363,24 @@ final class TerrainSampler {
                 int x = cursor % sizeX, z = cursor / sizeX % sizeZ, y = cursor / (sizeX * sizeZ);
                 pos.set(minimum.x() + x, minimum.y() + y, minimum.z() + z);
                 blocks[cursor] = (byte) classify(pos);
+                if (wallMode && loaded(pos)) {
+                    var state = level.getBlockState(pos);
+                    int faces = 0;
+                    if (Byte.toUnsignedInt(blocks[cursor]) != 0)
+                        for (Direction direction : Direction.values()) if (state.isFaceSturdy(level, pos, direction)) faces |= 1 << direction.ordinal();
+                    java.util.List<AABB> boxes = Byte.toUnsignedInt(blocks[cursor]) == 0
+                        ? java.util.List.of(new AABB(pos))
+                        : interactableDoor(state) ? java.util.List.of()
+                        : state.getCollisionShape(level, pos).toAabbs().stream().map(box -> box.move(pos)).toList();
+                    surfaceCells.put(new GridPos(pos.getX(), pos.getY(), pos.getZ()), new SurfaceSnapshot.Cell(boxes, faces));
+                }
+                int below = cursor - sizeX * sizeZ;
+                if ((blocks[cursor] & TerrainSnapshot.LADDER) != 0
+                    || below >= 0 && (blocks[below] & TerrainSnapshot.LADDER) != 0
+                    || wallMode && (blocks[cursor] & TerrainSnapshot.BODY) != 0 && (width > 0.998 || depth > 0.998)) {
+                    TerrainSnapshot.NodeOffset offset = nodeOffset(pos);
+                    if (offset.x() != 0 || offset.z() != 0) nodeOffsets.put(new GridPos(pos.getX(), pos.getY(), pos.getZ()), offset);
+                }
                 if (sightBlocked != null) sightBlocked[cursor] = (byte) (!loaded(pos)
                     || !level.getBlockState(pos).getCollisionShape(level, pos).isEmpty() ? 1 : 0);
                 double snow = GroundSurface.snowHeight(level,pos);
@@ -263,8 +396,10 @@ final class TerrainSampler {
 
         TerrainSnapshot freeze() {
             if (cursor != blocks.length) throw new IllegalStateException("Incomplete snapshot");
-            return new TerrainSnapshot(minimum, sizeX, sizeY, sizeZ, height, radius, swimming, blocks,
-                width, actualHeight, sightBlocked, supportHeights);
+            TerrainSnapshot result = new TerrainSnapshot(minimum, sizeX, sizeY, sizeZ, swimming, blocks,
+                width, actualHeight, depth, sightBlocked, supportHeights, nodeOffsets);
+            if (wallMode) result.setSurfaces(new SurfaceSnapshot(surfaceCells, width, actualHeight, depth, startUp));
+            return result;
         }
     }
 }

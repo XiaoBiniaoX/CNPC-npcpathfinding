@@ -15,7 +15,10 @@ import top.npcpathfindinglegacy.pathfinding.PlannedRoute.Step;
 /** Bounded A* over immutable input. This class never reads Minecraft state. */
 public final class RoutePlanner {
     public record Settings(int mode, int walkTendency, int jumpTendency,
-                           int parkourGap, int maxDrop, int maxNodes) {
+                           int parkourGap, int maxDrop, int maxNodes, int wallPreference) {
+        public Settings(int mode, int walkTendency, int jumpTendency, int parkourGap, int maxDrop, int maxNodes) {
+            this(mode, walkTendency, jumpTendency, parkourGap, maxDrop, maxNodes, 3);
+        }
         public boolean wallMode() { return mode == 2; }
         public boolean optimalMode() { return mode == 3; }
         public boolean combatMode() { return mode == 4; }
@@ -23,7 +26,7 @@ public final class RoutePlanner {
         public boolean parkourEnabled() { return (mode == 1 || mode == 4) && parkourGap > 0; }
     }
     private record SearchNode(GridPos pos, SearchNode parent, Action action, double g, double f) {}
-    private record Move(GridPos to, Action action, double cost) {}
+    record Move(GridPos to, Action action, double cost) {}
     private final TerrainSnapshot terrain;
     private final Settings settings;
     private final Set<Edge> failedEdges;
@@ -41,11 +44,13 @@ public final class RoutePlanner {
         this.terrain = terrain;
         this.settings = settings;
         this.failedEdges = Set.copyOf(failedEdges);
-        this.tactics = settings.combatMode() ? tactics : null;
+        this.tactics = settings.combatMode() || settings.wallMode() ? tactics : null;
         this.tieSeed = tieSeed;
     }
 
     public PlannedRoute search(GridPos requestedStart, GridPos goal, int accuracy) {
+        if (settings.wallMode()) return new WallRoutePlanner(terrain, settings, failedEdges, tactics, tieSeed)
+            .search(requestedStart, goal, accuracy);
         if (settings.mode() == 6) return new JumpPointPlanner(terrain, settings.maxNodes(),tieSeed).search(requestedStart, goal);
         GridPos start = snapStart(requestedStart);
         if (start == null) return null;
@@ -121,19 +126,26 @@ public final class RoutePlanner {
             || (settings.wallMode() && terrain.wallSupported(pos));
     }
 
-    private List<Move> movesFrom(GridPos from) {
+    List<Move> movesFrom(GridPos from) {
         List<Move> moves = new ArrayList<>(24);
         boolean grounded = terrain.standable(from, !settings.wallMode());
-        for (int[] d : TerrainSnapshot.HORIZONTAL) {
+        int wall = settings.wallMode() ? terrain.wallDirection(from) : -1;
+        for (int direction = 0; direction < TerrainSnapshot.HORIZONTAL.length; direction++) {
+            int[] d = TerrainSnapshot.HORIZONTAL[direction];
             GridPos side = from.offset(d[0], 0, d[1]);
             if (terrain.standable(side, !settings.wallMode())) {
                 add(moves, side, Action.WALK, walkCost(1.0) + risk(side));
-            } else if (settings.wallMode() && terrain.wallSupported(from) && terrain.wallSupported(side)) {
+            } else if (settings.wallMode() && terrain.wallSupported(from) && terrain.wallSupported(side)
+                && wall == terrain.wallDirection(side)) {
                 add(moves, side, Action.WALL, 2.8 + terrain.exposure(side));
+            } else if (settings.wallMode() && grounded && terrain.bodyClear(side) && terrain.wallSupported(side.below())
+                && terrain.wallDirection(side.below()) == (direction ^ 1)) {
+                // Descend along the departure platform's face (opposite the step direction).
+                add(moves, side.below(), Action.WALL, 3.4 + terrain.exposure(side.below()));
             }
             GridPos up = side.above();
             if (terrain.standable(up, !settings.wallMode()) && terrain.bodyClear(from.above())) {
-                Action action = settings.wallMode() && terrain.wallDirection(from) >= 0 ? Action.WALL : Action.STEP;
+                Action action = wall == direction ? Action.WALL : Action.STEP;
                 if (grounded || action == Action.WALL) {
                     add(moves, up, action, settings.costAware() ? 3.4 + risk(up) : jumpCost(1.6));
                 }

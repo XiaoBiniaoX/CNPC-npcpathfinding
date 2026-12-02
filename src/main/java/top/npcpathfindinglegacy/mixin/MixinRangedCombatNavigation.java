@@ -26,7 +26,7 @@ public abstract class MixinRangedCombatNavigation {
             if (TacticsRuntime.holdsPosition(npc)) npc.getNavigation().stop();
             else npc.getNavigation().moveTo(attackTarget,1.0);
         } else if (!TacticsRuntime.active(npc) && npc.ais.onAttack == 0 && attackTarget != null && attackTarget.isAlive()
-            && npc.getNavigation() instanceof EnhancedPathNavigator navigation && navigation.combatMode()) {
+            && npc.getNavigation() instanceof EnhancedPathNavigator navigation && (navigation.combatMode() || navigation.wallMode())) {
             navigation.moveTo(attackTarget, 1.0);
         }
     }
@@ -34,14 +34,14 @@ public abstract class MixinRangedCombatNavigation {
     @Redirect(method = "m_8037_", at = @At(value = "FIELD",
         target = "Lnoppes/npcs/entity/data/DataAI;directLOS:Z"), remap = false)
     private boolean npcpathfindinglegacy$skipNativeApproach(DataAI ai) {
-        return !TacticsRuntime.passiveRanged(npc) && ai.directLOS;
+        return !TacticsRuntime.passiveRanged(npc) && !(npc.getNavigation() instanceof EnhancedPathNavigator navigation && navigation.wallMode()) && ai.directLOS;
     }
 
     @Redirect(method = "m_8037_", at = @At(value = "INVOKE",
         target = "Lnet/minecraft/world/entity/ai/navigation/PathNavigation;m_26573_()V"), remap = false)
     private void npcpathfindinglegacy$preserveRangedPositioning(PathNavigation navigation) {
         if (TacticsRuntime.active(npc)) return;
-        if (!(navigation instanceof EnhancedPathNavigator enhanced) || !enhanced.combatMode()) navigation.stop();
+        if (!(navigation instanceof EnhancedPathNavigator enhanced) || !(enhanced.combatMode() || enhanced.wallMode())) navigation.stop();
     }
 
     @Redirect(method = "m_8041_", at = @At(value = "INVOKE",

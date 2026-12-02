@@ -38,10 +38,17 @@ final class WallMovementController {
         double speed = Math.min(0.12, horizontal * 0.4);
         double x = horizontal > 1.0E-4 ? dx / horizontal * speed : 0;
         double z = horizontal > 1.0E-4 ? dz / horizontal * speed : 0;
-        boolean ledgeExit = horizontal > 0.35 && target.y > npc.getBoundingBox().minY - 0.1;
+        boolean ledgeExit = terrain.standable(navigation.getPath().getNextNodePos(), false)
+            && horizontal > 0.35 && target.y > npc.getBoundingBox().minY - 0.1;
         double y = Mth.clamp((dy + (ledgeExit ? 0.08 : 0)) * 0.5, -0.12, 0.16);
+        if (!ledgeExit) {
+            double length = Math.sqrt(horizontal * horizontal + dy * dy);
+            double factor = length < 1.0E-4 ? 0 : Math.min(0.4, (dy < 0 ? 0.12 : 0.16) / length);
+            x = dx * factor; y = dy * factor; z = dz * factor;
+        }
         if (ledgeExit && npc.getBoundingBox().minY < target.y + 0.02) { x = 0; z = 0; }
-        if (wall != null) { x += wall.getStepX() * 0.035; z += wall.getStepZ() * 0.035; }
+        // The clearance target already positions the body beside the wall. Pushing inward
+        // would keep wide bodies overlapping the platform and prevent downward entry.
         climbMotion = new Vec3(x, y, z);
         applyClimb();
     }
@@ -51,8 +58,10 @@ final class WallMovementController {
         npc.fallDistance = 0; npc.hasImpulse = true;
     }
 
+    void hold() { climbMotion = Vec3.ZERO; applyClimb(); }
+
     void applyPostAiMovement() {
         npc.setSprinting(false);
-        if (climbMotion != null && navigation.getPath() != null && !navigation.getPath().isDone()) applyClimb();
+        if (climbMotion != null) applyClimb();
     }
 }

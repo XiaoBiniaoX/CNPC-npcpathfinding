@@ -14,7 +14,7 @@ public final class PathReservationManager {
     public record Permission(boolean allowed, UUID waitingOn, boolean retreat) {
         public static final Permission FREE = new Permission(true, null, false);
     }
-    private record Presence(double x, double y, double z, double radius, long touched) {}
+    private record Presence(double x, double y, double z, double radiusX, double radiusZ, long touched) {}
     private static final class Request {
         long region, joined, touched;
         int priority;
@@ -73,7 +73,11 @@ public final class PathReservationManager {
     }
 
     public void observe(UUID id, double x, double y, double z, double radius, long now) {
-        presence.put(id, new Presence(x, y, z, radius, now));
+        observe(id, x, y, z, radius, radius, now);
+    }
+
+    public void observe(UUID id, double x, double y, double z, double radiusX, double radiusZ, long now) {
+        presence.put(id, new Presence(x, y, z, radiusX, radiusZ, now));
     }
 
     public Permission request(UUID id, long regionId, int priority, long now) {
@@ -131,8 +135,8 @@ public final class PathReservationManager {
     }
 
     private boolean inside(Region region, Presence p) {
-        for (int x = (int)Math.floor(p.x - p.radius); x <= (int)Math.floor(p.x + p.radius); x++)
-            for (int z = (int)Math.floor(p.z - p.radius); z <= (int)Math.floor(p.z + p.radius); z++)
+        for (int x = (int)Math.floor(p.x - p.radiusX); x <= (int)Math.floor(p.x + p.radiusX); x++)
+            for (int z = (int)Math.floor(p.z - p.radiusZ); z <= (int)Math.floor(p.z + p.radiusZ); z++)
                 for (int y = (int)Math.floor(p.y - 0.1); y <= (int)Math.floor(p.y + 0.1); y++)
                     if (region.cells.contains(new GridPos(x,y,z))) return true;
         return false;

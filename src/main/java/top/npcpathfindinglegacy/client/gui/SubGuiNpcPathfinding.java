@@ -16,8 +16,12 @@ import noppes.npcs.packets.server.SPacketMenuSave;
 import noppes.npcs.packets.server.SPacketMenuGet;
 import noppes.npcs.shared.client.gui.listeners.IGuiData;
 import net.minecraft.network.chat.Component;
+import net.minecraft.Util;
+import net.minecraft.util.Mth;
+import noppes.npcs.shared.client.gui.components.GuiSliderNop;
+import noppes.npcs.shared.client.gui.listeners.ISliderListener;
 
-public final class SubGuiNpcPathfinding extends SettingsPanel implements ITextfieldListener, ICustomScrollListener, IGuiData {
+public final class SubGuiNpcPathfinding extends SettingsPanel implements ITextfieldListener, ICustomScrollListener, IGuiData, ISliderListener {
     public static final String[] MODES = {"vanilla","enhanced","wall","optimal","combat","theta","jps","segmented"};
     private final IDataAIPathfinding settings;
     private int mode;
@@ -25,6 +29,8 @@ public final class SubGuiNpcPathfinding extends SettingsPanel implements ITextfi
     private boolean firstInit = true;
     private int defaultMode;
     private boolean defaultKnown, savingDefault;
+    private long preferenceTipAt;
+    private boolean preferenceHovered;
     public SubGuiNpcPathfinding(DataAI ai) { settings = (IDataAIPathfinding) ai; mode = settings.npcpathfindinglegacy$getMode(); }
     @Override public void init() {
         super.init();
@@ -35,6 +41,30 @@ public final class SubGuiNpcPathfinding extends SettingsPanel implements ITextfi
             Packets.sendServer(new SPacketMenuGet(EnumMenuType.AI));
         }
         int y = controlsTop();
+        if (mode == 2) addSlider(new GuiSliderNop(this, 7, right(), y + 24, detailWidth(), 22,
+            (settings.npcpathfindinglegacy$getWallPreference() - 1) / 3F) {
+            @Override protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTicks) {
+                int left = getX() + 4, length = getWidth() - 8, lineY = getY() + 16;
+                graphics.fill(left, lineY, left + length, lineY + 2, 0xFF111111);
+                graphics.fill(left, lineY, left + Math.round(sliderValue * length), lineY + 2, 0xFFB29A45);
+                for (int i = 0; i < 4; i++) {
+                    int x = left + Math.round(i * length / 3F);
+                    boolean selected = i + 1 == settings.npcpathfindinglegacy$getWallPreference();
+                    graphics.drawCenteredString(font, Integer.toString(i + 1), x, getY(), selected ? SELECTED : MUTED);
+                    graphics.fill(x - (selected ? 3 : 1), lineY - (selected ? 3 : 1), x + (selected ? 4 : 2), lineY + (selected ? 5 : 3), selected ? 0xFFE0C66A : 0xFF777777);
+                }
+                boolean hover = isHovered();
+                if (hover && !preferenceHovered) preferenceTipAt = Util.getMillis();
+                preferenceHovered = hover;
+            }
+            @Override public boolean keyPressed(int key, int scanCode, int modifiers) {
+                if (key != 262 && key != 263 && key != 268 && key != 269) return super.keyPressed(key, scanCode, modifiers);
+                int value = settings.npcpathfindinglegacy$getWallPreference();
+                sliderValue = (Mth.clamp(key == 268 ? 1 : key == 269 ? 4 : value + (key == 262 ? 1 : -1), 1, 4) - 1) / 3F;
+                SubGuiNpcPathfinding.this.mouseDragged(this);
+                return true;
+            }
+        });
         if (mode == 1) {
             number(1,guiLeft + imageWidth - 66,y,settings.npcpathfindinglegacy$getWalkTendency(),0,100);
             number(2,guiLeft + imageWidth - 66,y + 23,settings.npcpathfindinglegacy$getJumpTendency(),0,100);
@@ -67,7 +97,7 @@ public final class SubGuiNpcPathfinding extends SettingsPanel implements ITextfi
         if (synced < 0 || synced > 7) return;
         defaultMode = synced; defaultKnown = true; savingDefault = false; updateDefaultButton();
     }
-    private int controlsTop() { return guiTop + imageHeight - 61 - (mode == 1 ? 92 : mode == 4 || mode == 3 || mode >= 5 ? 23 : 0); }
+    private int controlsTop() { return guiTop + imageHeight - 61 - (mode == 1 ? 92 : mode == 2 ? 50 : mode == 4 || mode == 3 || mode >= 5 ? 23 : 0); }
     @Override public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTicks) {
         panel(graphics,"npcpathfindinglegacy.gui.title");
         int x = right(), y = guiTop + 40;
@@ -75,6 +105,11 @@ public final class SubGuiNpcPathfinding extends SettingsPanel implements ITextfi
         description(graphics,y + 19,controlsTop() - 6,"npcpathfindinglegacy.gui.scene." + MODES[mode],
             "npcpathfindinglegacy.gui.limit." + MODES[mode],"npcpathfindinglegacy.gui.traffic_hint","npcpathfindinglegacy.gui.default_hint");
         y = controlsTop() + 5;
+        if (mode == 2) {
+            text(graphics,"npcpathfindinglegacy.gui.wall.preference",x,controlsTop(),TEXT);
+            graphics.drawString(font, font.plainSubstrByWidth(Component.translatable("npcpathfindinglegacy.gui.wall.preference."
+                + settings.npcpathfindinglegacy$getWallPreference()).getString(), detailWidth()), x, controlsTop() + 12, SELECTED, false);
+        }
         if (mode == 1) {
             text(graphics,"npcpathfindinglegacy.gui.walkTendency",x,y,TEXT);
             text(graphics,"npcpathfindinglegacy.gui.jumpTendency",x,y + 23,TEXT);
@@ -84,7 +119,34 @@ public final class SubGuiNpcPathfinding extends SettingsPanel implements ITextfi
         else if (mode == 3 || mode >= 5) text(graphics,"npcpathfindinglegacy.gui.allowSprint",x,y,TEXT);
         text(graphics,"npcpathfindinglegacy.gui.comfortDistance",x,guiTop + imageHeight - 54,TEXT);
         super.render(graphics,mouseX,mouseY,partialTicks);
+        if (mode == 2) {
+            long age = Util.getMillis() - preferenceTipAt;
+            if (age < 3000) {
+                float opacity = age < 2300 ? 1 : (3000 - age) / 700F;
+                int alpha = Math.max(5, (int)(opacity * 255));
+                int tipWidth = Math.min(300, imageWidth - 24), tipX = guiLeft + imageWidth - 12 - tipWidth;
+                var lines = font.split(Component.translatable("npcpathfindinglegacy.gui.wall.preference." + settings.npcpathfindinglegacy$getWallPreference() + ".hint"), tipWidth - 12);
+                int top = Math.max(guiTop + 30, controlsTop() - lines.size() * 11 - 12);
+                graphics.pose().pushPose(); graphics.pose().translate(0, 0, 400);
+                com.mojang.blaze3d.systems.RenderSystem.enableBlend();
+                graphics.fill(tipX - 1, top - 1, tipX + tipWidth + 1, top + lines.size() * 11 + 9, alpha << 24 | 0xB29A45);
+                graphics.fill(tipX, top, tipX + tipWidth, top + lines.size() * 11 + 8, alpha << 24 | 0x171717);
+                int lineY = top + 4;
+                for (var line : lines) { graphics.drawString(font, line, tipX + 6, lineY, alpha << 24 | TEXT, false); lineY += 11; }
+                graphics.pose().popPose();
+                com.mojang.blaze3d.systems.RenderSystem.disableBlend();
+            }
+        }
     }
+    @Override public void mouseDragged(GuiSliderNop slider) {
+        int value = Mth.clamp(1 + Math.round(slider.sliderValue * 3), 1, 4);
+        slider.sliderValue = (value - 1) / 3F;
+        settings.npcpathfindinglegacy$setWallPreference(value);
+        slider.setMessage(Component.translatable("npcpathfindinglegacy.gui.wall.preference." + value));
+        preferenceTipAt = Util.getMillis();
+    }
+    @Override public void mousePressed(GuiSliderNop slider) { preferenceTipAt = Util.getMillis(); }
+    @Override public void mouseReleased(GuiSliderNop slider) { preferenceTipAt = Util.getMillis(); }
     @Override public void buttonEvent(GuiButtonNop button) {
         if (button.id == 5) { settings.npcpathfindinglegacy$setAllowSprint(!settings.npcpathfindinglegacy$getAllowSprint()); init(); }
         else if (button.id == 67) {
@@ -101,7 +163,7 @@ public final class SubGuiNpcPathfinding extends SettingsPanel implements ITextfi
         int index = scroll.getSelectedIndex();
         if (index < 0 || index >= MODES.length) return;
         GuiTextFieldNop.unfocus(); mode = index; descriptionScroll = 0;
-        settings.npcpathfindinglegacy$setMode(mode); init();
+        settings.npcpathfindinglegacy$setMode(mode); preferenceHovered = false; init();
     }
     @Override public void scrollDoubleClicked(String selected, GuiCustomScrollNop scroll) {}
     @Override public void unFocused(GuiTextFieldNop field) {

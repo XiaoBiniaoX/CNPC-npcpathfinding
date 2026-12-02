@@ -18,6 +18,8 @@ public final class PathfindingSelfCheck {
         top.npcpathfindinglegacy.traffic.TrafficSelfCheck.run();
         DefaultPathfindingSelfCheck.run();
         MajorUpdateSelfCheck.run();
+        WallRouteSelfCheck.run();
+        SurfaceRouteSelfCheck.run();
         for (int tendency = 0; tendency <= 100; tendency++) {
             for (int rise = 0; rise <= 1; rise++) {
                 double velocity = JumpTrajectoryPlanner.parkourVelocity(tendency, rise);
@@ -53,10 +55,14 @@ public final class PathfindingSelfCheck {
         require(climb != null && climb.reached(), "Wall mode must reach a ledge without ladders");
         require(climb.steps().stream().anyMatch(s -> s.action() == Action.WALL), "Wall climbing must be represented");
         require(climb.steps().stream().noneMatch(s -> s.action() == Action.PARKOUR || s.action() == Action.LADDER),
-            "Wall mode must not generate parkour or ladder transitions");
+            "A plain wall without ladders must not generate parkour or ladder transitions");
         PlannedRoute onWall = plan(ledge, WALL, new GridPos(0, 2, 0), goal, Set.of());
         require(onWall != null && onWall.reached() && onWall.steps().get(0).action() == Action.WALL,
             "Replanning from mid-wall must keep the initial attachment");
+        PlannedRoute descend = plan(ledge, new RoutePlanner.Settings(2, 50, 50, 0, 0, 5000), goal, start, Set.of());
+        require(descend != null && descend.reached()
+            && descend.steps().stream().anyMatch(s -> s.action() == Action.WALL),
+            "Wall mode must enter the wall from the platform and descend");
 
         Fixture platforms = new Fixture(8, 9, 1);
         for (int x : new int[]{0, 3, 6}) platforms.set(x, 0, 0, SOLID);

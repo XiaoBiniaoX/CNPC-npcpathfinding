@@ -51,7 +51,8 @@ public final class TacticalPositions {
         if (npc.getTarget() == null) return false;
         Vec3 from = npc.getTarget().getEyePosition(), center = top.npcpathfindinglegacy.pathfinding.GroundSurface.center(npc.level(),pos);
         Vec3 side = center.subtract(from).multiply(1,0,1).normalize();
-        side = new Vec3(-side.z,0,side.x).scale(npc.getBbWidth() * 0.45);
+        side = new Vec3(-side.z * npc.getBoundingBox().getXsize() * 0.45,0,
+            side.x * npc.getBoundingBox().getZsize() * 0.45);
         // Head and both shoulders must be concealed, rather than just a single eye ray.
         return blocked(npc,from,center.add(0,npc.getEyeHeight(),0))
             && blocked(npc,from,center.add(side).add(0,npc.getBbHeight() * 0.55,0))
@@ -74,7 +75,7 @@ public final class TacticalPositions {
             Reservation other = entry.getValue();
             if (!entry.getKey().dimension().equals(npc.level().dimension().location()) || other.expires() <= npc.level().getGameTime()
                 || other.owner().equals(npc.getUUID()) || Math.abs(entry.getKey().position().getY() - pos.getY()) > 1) continue;
-            double distance = npc.getBbWidth() / 2 + other.radius()
+            double distance = top.npcpathfindinglegacy.traffic.TrafficController.bodyRadius(npc) + other.radius()
                 + (top.npcpathfindinglegacy.traffic.TrafficController.comfort(npc) + other.comfort()) / 2;
             int dx = entry.getKey().position().getX() - pos.getX(), dz = entry.getKey().position().getZ() - pos.getZ();
             if (dx * dx + dz * dz < distance * distance) return false;
@@ -142,12 +143,12 @@ public final class TacticalPositions {
     public static void reserve(EntityNPCInterface npc, BlockPos destination) {
         if (RESERVED.size() >= 256) RESERVED.remove(RESERVED.keySet().iterator().next());
         RESERVED.put(new Key(npc.level().dimension().location(), destination), new Reservation(npc.getUUID(), npc.level().getGameTime() + 35,
-            npc.getBbWidth() / 2,top.npcpathfindinglegacy.traffic.TrafficController.comfort(npc)));
+            top.npcpathfindinglegacy.traffic.TrafficController.bodyRadius(npc),top.npcpathfindinglegacy.traffic.TrafficController.comfort(npc)));
     }
 
     public static boolean standable(EntityNPCInterface npc, BlockPos pos) {
         if (!(npc.level() instanceof ServerLevel level) || pos.getY() <= level.getMinBuildHeight()
-            || pos.getY() + npc.getBbHeight() >= level.getMaxBuildHeight() || !level.hasChunkAt(pos)) return false;
+            || pos.getY() + npc.getBoundingBox().getYsize() >= level.getMaxBuildHeight() || !level.hasChunkAt(pos)) return false;
         var support = level.getBlockState(pos.below());
         if (!support.isFaceSturdy(level, pos.below(), net.minecraft.core.Direction.UP)
             || !support.getFluidState().isEmpty()
@@ -157,9 +158,8 @@ public final class TacticalPositions {
             || support.is(net.minecraft.world.level.block.Blocks.CAMPFIRE)
             || support.is(net.minecraft.world.level.block.Blocks.SOUL_CAMPFIRE)) return false;
         double floor=top.npcpathfindinglegacy.pathfinding.GroundSurface.bodyY(level,pos);
-        AABB body = new AABB(pos.getX() + 0.5 - npc.getBbWidth() / 2, floor + 1.0E-5,
-            pos.getZ() + 0.5 - npc.getBbWidth() / 2, pos.getX() + 0.5 + npc.getBbWidth() / 2,
-            floor + npc.getBbHeight(), pos.getZ() + 0.5 + npc.getBbWidth() / 2);
+        AABB body = npc.getBoundingBox().move(pos.getX() + 0.5 - npc.getX(), floor - npc.getBoundingBox().minY,
+            pos.getZ() + 0.5 - npc.getZ()).deflate(1.0E-5);
         for (int x = (int) Math.floor(body.minX); x <= (int) Math.floor(body.maxX); x++)
             for (int z = (int) Math.floor(body.minZ); z <= (int) Math.floor(body.maxZ); z++)
                 if (!level.hasChunkAt(new BlockPos(x, pos.getY(), z))) return false;

@@ -64,6 +64,14 @@ public final class TrafficSelfCheck {
     }
     private static void observe(PathReservationManager m, UUID id, double x, long tick) { m.observe(id,x,1,0.5,0.3,tick); }
     private static void reservations() {
+        PathReservationManager rectangular = new PathReservationManager();
+        long rectangularRegion = rectangular.register(Set.of(new GridPos(0,1,0)),0);
+        rectangular.observe(A,1.5,1,0.5,0.3,1.2,0);
+        require(!rectangular.occupies(rectangularRegion,A),"Long Z extent must not falsely occupy a neighboring X passage");
+        rectangular.observe(A,0.5,1,1.5,0.3,1.2,1);
+        require(rectangular.occupies(rectangularRegion,A),"Long Z extent must retain occupancy until the tail clears");
+        rectangular.observe(A,0.5,1,2.3,0.3,1.2,2);
+        require(!rectangular.occupies(rectangularRegion,A),"Rectangular body must release passage once both extents clear");
         PathReservationManager m = new PathReservationManager(); long region = m.register(corridor(),0);
         observe(m,A,0.5,0); observe(m,B,11.5,0); observe(m,C,13.5,0);
         require(!m.request(B,region,0,0).allowed(),"An existing physical occupant wins over an opposite-side arrival");

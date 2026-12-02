@@ -1,6 +1,10 @@
 package top.npcpathfindinglegacy.pathfinding;
 
 public interface IDataAIPathfinding {
+    int npcpathfindinglegacy$getWallPreference();
+
+    void npcpathfindinglegacy$setWallPreference(int preference);
+
     double npcpathfindinglegacy$getComfortDistance();
 
     void npcpathfindinglegacy$setComfortDistance(double distance);

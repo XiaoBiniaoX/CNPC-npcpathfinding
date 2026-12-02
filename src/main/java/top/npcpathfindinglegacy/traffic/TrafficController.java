@@ -33,7 +33,7 @@ import top.npcpathfindinglegacy.traffic.OrcaSolver.Velocity;
 
 /** Server adapter. All world, entity, collision and navigation access is confined to the server thread. */
 public final class TrafficController {
-    private record Shape(int width, int height) {}
+    private record Shape(int width, int height, int depth) {}
     private record Sample(int kind, long expires) {}
     private record ScanKey(Shape shape, GridPos seed, UUID requester) {}
     private static final class Geometry {
@@ -74,6 +74,7 @@ public final class TrafficController {
     /** Invoked before either native or enhanced route following; waiting does not count as navigation failure. */
     public static boolean holdNavigation(EntityNPCInterface npc) {
         if (!server(npc) || !enabled(npc)) return false;
+        if (top.npcpathfindinglegacy.attachment.AttachmentState.of(npc).sideways()) { cancel(npc); return false; }
         WorldTraffic world = WORLDS.computeIfAbsent((ServerLevel)npc.level(), key -> new WorldTraffic());
         Motion motion = world.motions.computeIfAbsent(npc.getUUID(), key -> new Motion());
         long now = npc.level().getGameTime(); motion.touched = now;
@@ -112,8 +113,7 @@ public final class TrafficController {
             else { world.reservations.cancel(npc.getUUID()); motion.region = 0; }
         } else if (region == 0) {
             Geometry geometry = geometry(world,npc,now);
-            ScanKey key = new ScanKey(new Shape((int)Math.ceil(npc.getBbWidth() * 10),
-                (int)Math.ceil(npc.getBbHeight() * 10)),seed,npc.getUUID());
+            ScanKey key = new ScanKey(shape(npc),seed,npc.getUUID());
             if (!geometry.scans.containsKey(key) && geometry.scans.size() >= 8) {
                 motion.permission = new PathReservationManager.Permission(false,null,false); return true;
             }
@@ -131,6 +131,7 @@ public final class TrafficController {
     /** Mob.serverAiStep calls this after navigation/custom AI and immediately before MoveControl.tick. */
     public static void tick(EntityNPCInterface npc) {
         if (!server(npc)) return;
+        if (top.npcpathfindinglegacy.attachment.AttachmentState.of(npc).sideways()) { cancel(npc); return; }
         if (TacticsRuntime.holdsPosition(npc)) {
             npc.getNavigation().stop(); cancel(npc);
             npc.getMoveControl().setWantedPosition(npc.getX(),npc.getY(),npc.getZ(),0);
@@ -140,6 +141,12 @@ public final class TrafficController {
         }
         WorldTraffic world = WORLDS.get(npc.level());
         if (!enabled(npc)) { if (world != null) cancel(npc); return; }
+        // Sampling/searching has no movement to recover. Backoff here moves the NPC
+        // away from the frozen start and can repeatedly invalidate the completed route.
+        if (npc.getNavigation() instanceof EnhancedPathNavigator enhanced && enhanced.waitingForWallRoute()) {
+            cancel(npc);
+            return;
+        }
         boolean held = holdNavigation(npc);
         world = WORLDS.get(npc.level());
         Motion motion = world.motions.get(npc.getUUID());
@@ -166,7 +173,7 @@ public final class TrafficController {
         Velocity preferred = direct ? new Velocity(delta.x,delta.z)
             : length > 1.0E-6 ? new Velocity(dx,dz).scale(Math.min(length,maxSpeed) / length) : Velocity.ZERO;
         if (held && !maneuvering) preferred = Velocity.ZERO;
-        double searchRadius = Math.max(8,comfort(npc) + 8 + npc.getBbWidth() + 1);
+        double searchRadius = Math.max(8,comfort(npc) + 8 + bodyRadius(npc) * 2 + 1);
         List<EntityNPCInterface> nearby = npc.level().getEntitiesOfClass(EntityNPCInterface.class,
             npc.getBoundingBox().inflate(searchRadius,0.5,searchRadius),
             other -> other != npc && other.isAlive() && !other.isRemoved() && !other.isPassenger()
@@ -183,14 +190,14 @@ public final class TrafficController {
             Motion otherMotion = world.motions.get(other.getUUID());
             boolean reciprocal = enabled(other) && !other.getNavigation().isDone()
                 && (otherMotion == null || otherMotion.permission.allowed() && otherMotion.maneuver.isEmpty());
-            agents.add(new Agent(other.getId(),other.getX(),other.getZ(),v.x,v.z,other.getBbWidth() / 2,
+            agents.add(new Agent(other.getId(),other.getX(),other.getZ(),v.x,v.z,bodyRadius(other),
                 comfort(other),reciprocal));
             double separation = npc.distanceToSqr(other);
             if (!held && separation < closest && preferred.dot(new Velocity(other.getX() - npc.getX(),other.getZ() - npc.getZ())) > 0) {
                 closest = separation; blocker = other.getUUID();
             }
         }
-        Agent self = new Agent(npc.getId(),npc.getX(),npc.getZ(),delta.x,delta.z,npc.getBbWidth() / 2,comfort(npc),true);
+        Agent self = new Agent(npc.getId(),npc.getX(),npc.getZ(),delta.x,delta.z,bodyRadius(npc),comfort(npc),true);
         Velocity velocity = held && !maneuvering ? Velocity.ZERO
             : OrcaSolver.solve(self,List.copyOf(agents),preferred,maxSpeed,motion.region != 0);
         // A jump/climb keeps its planned horizontal axis; avoiding another body must not steer it off a platform.
@@ -215,6 +222,8 @@ public final class TrafficController {
             }
         }
         motion.motionTick = now; motion.velocity = velocity; motion.direct = direct;
+        if (npc.getNavigation() instanceof EnhancedPathNavigator enhanced && enhanced.surfaceControlled())
+            top.npcpathfindinglegacy.attachment.AttachmentState.of(npc).setMotion(new Vec3(velocity.x(), delta.y, velocity.z()));
         motion.stopped = velocity.length() < 0.005 && (held || maxSpeed > 0.005);
         if (motion.stopped) {
             control.setWantedPosition(npc.getX(),npc.getY(),npc.getZ(),0);
@@ -299,9 +308,13 @@ public final class TrafficController {
         return true;
     }
 
+    private static Shape shape(EntityNPCInterface npc) {
+        var body = npc.getBoundingBox();
+        return new Shape((int)Math.ceil(body.getXsize() * 10 - 1.0E-6),
+            (int)Math.ceil(body.getYsize() * 10 - 1.0E-6), (int)Math.ceil(body.getZsize() * 10 - 1.0E-6));
+    }
     private static Geometry geometry(WorldTraffic world, EntityNPCInterface npc, long now) {
-        Shape shape = new Shape((int)Math.ceil(npc.getBbWidth() * 10),(int)Math.ceil(npc.getBbHeight() * 10));
-        Geometry result = world.geometry.computeIfAbsent(shape,key -> new Geometry()); result.touched = now; return result;
+        Geometry result = world.geometry.computeIfAbsent(shape(npc),key -> new Geometry()); result.touched = now; return result;
     }
     private static void processScans(ServerLevel level, WorldTraffic world, long now) {
         int visits = world.scans.size(), budget = 48;
@@ -311,7 +324,7 @@ public final class TrafficController {
             NarrowPassageScanner scan = geometry == null ? null : geometry.scans.get(key);
             var entity = level.getEntity(key.requester());
             if (scan == null) continue;
-            if (!(entity instanceof EntityNPCInterface npc) || !npc.isAlive() || !enabled(npc)) {
+            if (!(entity instanceof EntityNPCInterface npc) || !npc.isAlive() || !enabled(npc) || !key.shape().equals(shape(npc))) {
                 geometry.scans.remove(key); continue;
             }
             budget -= 4;
@@ -349,7 +362,12 @@ public final class TrafficController {
         geometry.samples.put(pos,new Sample(kind,now + 80)); return kind;
     }
     private static void observe(WorldTraffic world, EntityNPCInterface npc, long now) {
-        world.reservations.observe(npc.getUUID(),npc.getX(),npc.getBoundingBox().minY,npc.getZ(),npc.getBbWidth() / 2,now);
+        var body = npc.getBoundingBox();
+        world.reservations.observe(npc.getUUID(),npc.getX(),body.minY,npc.getZ(),body.getXsize() / 2,body.getZsize() / 2,now);
+    }
+    public static double bodyRadius(EntityNPCInterface npc) {
+        var body = npc.getBoundingBox();
+        return Math.max(body.getXsize(), body.getZsize()) / 2;
     }
     public static double comfort(EntityNPCInterface npc) {
         return npc.ais instanceof IDataAIPathfinding data ? data.npcpathfindinglegacy$getComfortDistance() : 1.4;
