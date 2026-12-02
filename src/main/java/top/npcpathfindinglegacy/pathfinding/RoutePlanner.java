@@ -21,16 +21,20 @@ private final int jumpTendency;
 private final int parkourGap;
 private final int maxDrop;
 private final int maxNodes;
+private final int wallPreference;
 public Settings(int mode, int walkTendency, int jumpTendency, int parkourGap, int maxDrop, int maxNodes) {
-this.mode=mode;this.walkTendency=walkTendency;this.jumpTendency=jumpTendency;this.parkourGap=parkourGap;this.maxDrop=maxDrop;this.maxNodes=maxNodes;}
+this(mode,walkTendency,jumpTendency,parkourGap,maxDrop,maxNodes,3);}
+public Settings(int mode, int walkTendency, int jumpTendency, int parkourGap, int maxDrop, int maxNodes, int wallPreference) {
+this.mode=mode;this.walkTendency=walkTendency;this.jumpTendency=jumpTendency;this.parkourGap=parkourGap;this.maxDrop=maxDrop;this.maxNodes=maxNodes;this.wallPreference=wallPreference;}
 public int mode() { return mode; }
 public int walkTendency() { return walkTendency; }
 public int jumpTendency() { return jumpTendency; }
 public int parkourGap() { return parkourGap; }
 public int maxDrop() { return maxDrop; }
 public int maxNodes() { return maxNodes; }
-@Override public int hashCode() { return java.util.Objects.hash(mode,walkTendency,jumpTendency,parkourGap,maxDrop,maxNodes); }
-@Override public boolean equals(Object value) { if (this==value) return true; if (!(value instanceof Settings)) return false; Settings other=(Settings)value; return java.util.Objects.equals(mode,other.mode) && java.util.Objects.equals(walkTendency,other.walkTendency) && java.util.Objects.equals(jumpTendency,other.jumpTendency) && java.util.Objects.equals(parkourGap,other.parkourGap) && java.util.Objects.equals(maxDrop,other.maxDrop) && java.util.Objects.equals(maxNodes,other.maxNodes); }
+public int wallPreference() { return wallPreference; }
+@Override public int hashCode() { return java.util.Objects.hash(mode,walkTendency,jumpTendency,parkourGap,maxDrop,maxNodes,wallPreference); }
+@Override public boolean equals(Object value) { if (this==value) return true; if (!(value instanceof Settings)) return false; Settings other=(Settings)value; return mode==other.mode && walkTendency==other.walkTendency && jumpTendency==other.jumpTendency && parkourGap==other.parkourGap && maxDrop==other.maxDrop && maxNodes==other.maxNodes && wallPreference==other.wallPreference; }
 
         public boolean wallMode() { return mode == 2; }
         public boolean optimalMode() { return mode == 3; }
@@ -54,7 +58,7 @@ public double f() { return f; }
 @Override public int hashCode() { return java.util.Objects.hash(pos,parent,action,g,f); }
 @Override public boolean equals(Object value) { if (this==value) return true; if (!(value instanceof SearchNode)) return false; SearchNode other=(SearchNode)value; return java.util.Objects.equals(pos,other.pos) && java.util.Objects.equals(parent,other.parent) && java.util.Objects.equals(action,other.action) && java.util.Objects.equals(g,other.g) && java.util.Objects.equals(f,other.f); }
 }
-    private static final class Move {
+    static final class Move {
 private final GridPos to;
 private final Action action;
 private final double cost;
@@ -83,11 +87,13 @@ public double cost() { return cost; }
         this.terrain = terrain;
         this.settings = settings;
         this.failedEdges = top.npcpathfindinglegacy.compat.Immutable.copySet(failedEdges);
-        this.tactics = settings.combatMode() ? tactics : null;
+        this.tactics = settings.combatMode() || settings.wallMode() ? tactics : null;
         this.tieSeed = tieSeed;
     }
 
     public PlannedRoute search(GridPos requestedStart, GridPos goal, int accuracy) {
+        if (settings.wallMode()) return new WallRoutePlanner(terrain, settings, failedEdges, tactics, tieSeed)
+            .search(requestedStart, goal, accuracy);
         if (settings.mode() == 6) return new JumpPointPlanner(terrain, settings.maxNodes(),tieSeed).search(requestedStart, goal);
         GridPos start = snapStart(requestedStart);
         if (start == null) return null;
@@ -163,19 +169,26 @@ public double cost() { return cost; }
             || (settings.wallMode() && terrain.wallSupported(pos));
     }
 
-    private List<Move> movesFrom(GridPos from) {
+    List<Move> movesFrom(GridPos from) {
         List<Move> moves = new ArrayList<>(24);
         boolean grounded = terrain.standable(from, !settings.wallMode());
-        for (int[] d : TerrainSnapshot.HORIZONTAL) {
+        int wall = settings.wallMode() ? terrain.wallDirection(from) : -1;
+        for (int direction = 0; direction < TerrainSnapshot.HORIZONTAL.length; direction++) {
+            int[] d = TerrainSnapshot.HORIZONTAL[direction];
             GridPos side = from.offset(d[0], 0, d[1]);
             if (terrain.standable(side, !settings.wallMode())) {
                 add(moves, side, Action.WALK, walkCost(1.0) + risk(side));
-            } else if (settings.wallMode() && terrain.wallSupported(from) && terrain.wallSupported(side)) {
+            } else if (settings.wallMode() && terrain.wallSupported(from) && terrain.wallSupported(side)
+                && wall == terrain.wallDirection(side)) {
                 add(moves, side, Action.WALL, 2.8 + terrain.exposure(side));
+            } else if (settings.wallMode() && grounded && terrain.bodyClear(side) && terrain.wallSupported(side.below())
+                && terrain.wallDirection(side.below()) == (direction ^ 1)) {
+                // Descend along the departure platform's face (opposite the step direction).
+                add(moves, side.below(), Action.WALL, 3.4 + terrain.exposure(side.below()));
             }
             GridPos up = side.above();
             if (terrain.standable(up, !settings.wallMode()) && terrain.bodyClear(from.above())) {
-                Action action = settings.wallMode() && terrain.wallDirection(from) >= 0 ? Action.WALL : Action.STEP;
+                Action action = wall == direction ? Action.WALL : Action.STEP;
                 if (grounded || action == Action.WALL) {
                     add(moves, up, action, settings.costAware() ? 3.4 + risk(up) : jumpCost(1.6));
                 }

@@ -23,6 +23,8 @@ public abstract class MixinDataAI implements IDataAIPathfinding, ITacticsData {
     @Unique
     private int npcpathfindinglegacy$mode;
 
+    @Unique private int npcpathfindinglegacy$wallPreference = 3;
+
     @Unique
     private boolean npcpathfindinglegacy$allowSprint;
 
@@ -45,6 +47,9 @@ public abstract class MixinDataAI implements IDataAIPathfinding, ITacticsData {
     @Inject(method = "readToNBT", at = @At("TAIL"), remap = false)
     private void npcpathfindinglegacy$readSettings(NBTTagCompound compound, CallbackInfo ci) {
         int oldMode = this.npcpathfindinglegacy$mode;
+        int oldWallPreference = npcpathfindinglegacy$wallPreference;
+        npcpathfindinglegacy$wallPreference = compound.hasKey("NPC_WallPreference",99)
+            ? clamp(compound.getInteger("NPC_WallPreference"), 1, 4) : 3;
         boolean oldSprint = this.npcpathfindinglegacy$allowSprint;
         int oldTactic = npcpathfindinglegacy$tactic;
         int oldSquad = npcpathfindinglegacy$squad;
@@ -70,7 +75,7 @@ public abstract class MixinDataAI implements IDataAIPathfinding, ITacticsData {
         if (compound.hasKey("NPC_ChaseJumpInterval")) {
             this.npcpathfindinglegacy$chaseJumpInterval = clamp(compound.getInteger("NPC_ChaseJumpInterval"), 0, 200);
         }
-        if (oldMode != this.npcpathfindinglegacy$mode || oldSprint != this.npcpathfindinglegacy$allowSprint
+        if (oldMode != this.npcpathfindinglegacy$mode || oldWallPreference != npcpathfindinglegacy$wallPreference || oldSprint != this.npcpathfindinglegacy$allowSprint
             || oldTactic != npcpathfindinglegacy$tactic || oldSquad != npcpathfindinglegacy$squad) {
             this.npcpathfindinglegacy$notifyNavigationChanged();
         }
@@ -86,6 +91,7 @@ public abstract class MixinDataAI implements IDataAIPathfinding, ITacticsData {
             result = compound;
         }
         result.setInteger("NPC_PathfindingMode", this.npcpathfindinglegacy$mode);
+        result.setInteger("NPC_WallPreference", npcpathfindinglegacy$wallPreference);
         result.setBoolean("NPC_PathfindingAllowSprint", this.npcpathfindinglegacy$allowSprint);
         result.setInteger("NPC_WalkTendency", this.npcpathfindinglegacy$walkTendency);
         result.setInteger("NPC_JumpTendency", this.npcpathfindinglegacy$jumpTendency);
@@ -95,6 +101,14 @@ public abstract class MixinDataAI implements IDataAIPathfinding, ITacticsData {
         result.setInteger("NPC_TacticSquad", npcpathfindinglegacy$squad);
         result.setInteger("NPC_TacticRadius", npcpathfindinglegacy$tacticRadius);
         result.setDouble("NPC_ComfortDistance",npcpathfindinglegacy$comfortDistance);
+    }
+
+    public int npcpathfindinglegacy$getWallPreference() { return npcpathfindinglegacy$wallPreference; }
+    public void npcpathfindinglegacy$setWallPreference(int preference) {
+        int next = clamp(preference, 1, 4);
+        if (next == npcpathfindinglegacy$wallPreference) return;
+        npcpathfindinglegacy$wallPreference = next;
+        npcpathfindinglegacy$notifyNavigationChanged();
     }
 
     public double npcpathfindinglegacy$getComfortDistance() { return npcpathfindinglegacy$comfortDistance; }

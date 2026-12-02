@@ -66,7 +66,9 @@ public BlockPos position() { return position; }
         if (npc.getAttackTarget() == null) return false;
         Vec3d from = npc.getAttackTarget().getPositionEyes(1), center = top.npcpathfindinglegacy.pathfinding.GroundSurface.center(npc.world,pos);
         Vec3d side = top.npcpathfindinglegacy.compat.LegacyMath.multiply(center.subtract(from),1,0,1).normalize();
-        side = new Vec3d(-side.z,0,side.x).scale(npc.width * 0.45);
+        AxisAlignedBB bounds = npc.getEntityBoundingBox();
+        side = new Vec3d(-side.z * (bounds.maxX - bounds.minX) * 0.45,0,
+            side.x * (bounds.maxZ - bounds.minZ) * 0.45);
         // Head and both shoulders must be concealed, rather than just a single eye ray.
         return blocked(npc,from,center.addVector(0,npc.getEyeHeight(),0))
             && blocked(npc,from,center.add(side).addVector(0,npc.height * 0.55,0))
@@ -162,11 +164,11 @@ public BlockPos position() { return position; }
     }
 
     public static boolean standable(EntityNPCInterface npc,BlockPos pos) {
-        if (!(npc.world instanceof WorldServer) || pos.getY()<=0 || pos.getY()+npc.height>=256 || !npc.world.isBlockLoaded(pos)) return false;
+        AxisAlignedBB bounds = npc.getEntityBoundingBox();
+        if (!(npc.world instanceof WorldServer) || pos.getY()<=0 || pos.getY()+bounds.maxY-bounds.minY>=256 || !npc.world.isBlockLoaded(pos)) return false;
         if (!top.npcpathfindinglegacy.compat.LegacyCollision.safeSupport(npc.world,pos.down())) return false;
         double floor=top.npcpathfindinglegacy.pathfinding.GroundSurface.bodyY(npc.world,pos);
-        AxisAlignedBB body=new AxisAlignedBB(pos.getX()+0.5-npc.width/2,floor+1.0E-5,pos.getZ()+0.5-npc.width/2,
-            pos.getX()+0.5+npc.width/2,floor+npc.height,pos.getZ()+0.5+npc.width/2);
+        AxisAlignedBB body=bounds.offset(pos.getX()+0.5-npc.posX,floor-bounds.minY,pos.getZ()+0.5-npc.posZ).shrink(1.0E-5);
         // Teammates remain dynamic obstacles, rather than changing the formation's terrain classification.
         return top.npcpathfindinglegacy.compat.LegacyCollision.loaded(npc.world,body)
             && top.npcpathfindinglegacy.compat.LegacyCollision.blockBoxes(npc.world,body,npc).isEmpty()

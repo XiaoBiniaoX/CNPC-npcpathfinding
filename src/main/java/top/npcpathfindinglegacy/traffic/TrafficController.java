@@ -41,6 +41,20 @@ import top.npcpathfindinglegacy.traffic.PathReservationManager.Permission;
 /** Server adapter: no world, NPC, or navigation object is captured by worker jobs. */
 public final class TrafficController {
     private static final int[][] HORIZONTAL = {{1,0},{-1,0},{0,1},{0,-1}};
+    private static final class Shape {
+        final int width, height, depth;
+        Shape(AxisAlignedBB box) {
+            width = (int)Math.ceil((box.maxX - box.minX) * 10 - 1.0E-6);
+            height = (int)Math.ceil((box.maxY - box.minY) * 10 - 1.0E-6);
+            depth = (int)Math.ceil((box.maxZ - box.minZ) * 10 - 1.0E-6);
+        }
+        @Override public int hashCode() { return (width * 31 + height) * 31 + depth; }
+        @Override public boolean equals(Object value) {
+            if (!(value instanceof Shape)) return false;
+            Shape other = (Shape)value;
+            return width == other.width && height == other.height && depth == other.depth;
+        }
+    }
     private static final class Sample {
         final int kind;
         final long expires;
@@ -49,8 +63,9 @@ public final class TrafficController {
     private static final class Scan {
         final UUID requester;
         final GridPos seed;
+        final Shape shape;
         final NarrowPassageScanner scanner;
-        Scan(UUID requester,GridPos seed) { this.requester = requester; this.seed = seed; scanner = new NarrowPassageScanner(seed); }
+        Scan(UUID requester,GridPos seed,Shape shape) { this.requester = requester; this.seed = seed; this.shape = shape; scanner = new NarrowPassageScanner(seed); }
     }
     private static final class Motion {
         long touched, gateTick = Long.MIN_VALUE, motionTick = Long.MIN_VALUE, fullUntil, maneuverUntil;
@@ -64,7 +79,7 @@ public final class TrafficController {
         final PathReservationManager reservations = new PathReservationManager();
         final DeadlockRecovery recovery = new DeadlockRecovery();
         final Map<UUID,Motion> motions = new HashMap<>();
-        final Map<Long,Map<GridPos,Sample>> samples = new HashMap<>();
+        final Map<Shape,Map<GridPos,Sample>> samples = new HashMap<>();
         final ArrayDeque<Scan> scans = new ArrayDeque<>();
     }
     private static final Map<WorldServer,WorldTraffic> WORLDS = new WeakHashMap<>();
@@ -101,7 +116,7 @@ public final class TrafficController {
         long region = 0;
         // Also sample between nodes: a smoothed path can skip the whole doorway.
         Vec3d from = npc.getPositionVector();
-        double remaining = Math.max(3,npc.width + 1);
+        double remaining = Math.max(3,bodyRadius(npc) * 2 + 1);
         int start = path.getCurrentPathIndex();
         outer: for (int i = start; i < Math.min(path.getCurrentPathLength(),start + 6); i++) {
             Vec3d to = pathPosition(npc,path,i);
@@ -123,8 +138,10 @@ public final class TrafficController {
         } else if (region == 0) {
             // One outstanding scan per requester; round-robin work is advanced by WorldTickEvent.
             final GridPos entrance = seed;
-            if (world.scans.stream().noneMatch(scan -> scan.requester.equals(npc.getUniqueID()) || scan.seed.equals(entrance)))
-                world.scans.addLast(new Scan(npc.getUniqueID(),entrance));
+            Shape shape = new Shape(npc.getEntityBoundingBox());
+            if (world.scans.stream().noneMatch(scan -> scan.requester.equals(npc.getUniqueID())
+                || scan.seed.equals(entrance) && scan.shape.equals(shape)))
+                world.scans.addLast(new Scan(npc.getUniqueID(),entrance,shape));
             motion.permission = Permission.WAIT;
             return true;
         }
@@ -314,6 +331,7 @@ public final class TrafficController {
             if (!(entity instanceof EntityNPCInterface) || !enabled((EntityNPCInterface)entity)
                 || world.reservations.regionAt(scan.seed) != 0) continue;
             EntityNPCInterface npc = (EntityNPCInterface)entity;
+            if (!scan.shape.equals(new Shape(npc.getEntityBoundingBox()))) continue;
             if (!scan.scanner.advance(cell -> kind(world,npc,cell,now),4)) { world.scans.addLast(scan); continue; }
             Set<GridPos> cells = scan.scanner.cells();
             if (cells.isEmpty()) continue;
@@ -331,7 +349,7 @@ public final class TrafficController {
     }
 
     private static int kind(WorldTraffic world,EntityNPCInterface npc,GridPos pos,long now) {
-        long shape = ((long)Float.floatToIntBits(npc.width) << 32) | (Float.floatToIntBits(npc.height) & 0xffffffffL);
+        Shape shape = new Shape(npc.getEntityBoundingBox());
         Map<GridPos,Sample> samples = world.samples.computeIfAbsent(shape,key -> new HashMap<>());
         Sample cached = samples.get(pos);
         if (cached != null && cached.expires > now) return cached.kind;
@@ -349,7 +367,9 @@ public final class TrafficController {
     }
 
     private static void observe(WorldTraffic world,EntityNPCInterface npc,long now) {
-        world.reservations.observe(npc.getUniqueID(),npc.posX,npc.getEntityBoundingBox().minY,npc.posZ,bodyRadius(npc),now);
+        AxisAlignedBB body = npc.getEntityBoundingBox();
+        world.reservations.observe(npc.getUniqueID(),npc.posX,body.minY,npc.posZ,
+            (body.maxX - body.minX) / 2,(body.maxZ - body.minZ) / 2,now);
     }
     public static double bodyRadius(EntityNPCInterface npc) {
         AxisAlignedBB box = npc.getEntityBoundingBox();

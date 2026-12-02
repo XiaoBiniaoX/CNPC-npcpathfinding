@@ -27,8 +27,9 @@ private final int y;
 private final int z;
 private final int width;
 private final int height;
-public Key(String dimension, int faction, int squad, int x, int y, int z, int width, int height) {
-this.dimension=dimension;this.faction=faction;this.squad=squad;this.x=x;this.y=y;this.z=z;this.width=width;this.height=height;}
+private final int depth;
+public Key(String dimension, int faction, int squad, int x, int y, int z, int width, int height, int depth) {
+this.dimension=dimension;this.faction=faction;this.squad=squad;this.x=x;this.y=y;this.z=z;this.width=width;this.height=height;this.depth=depth;}
 public String dimension() { return dimension; }
 public int faction() { return faction; }
 public int squad() { return squad; }
@@ -37,8 +38,9 @@ public int y() { return y; }
 public int z() { return z; }
 public int width() { return width; }
 public int height() { return height; }
-@Override public int hashCode() { return java.util.Objects.hash(dimension,faction,squad,x,y,z,width,height); }
-@Override public boolean equals(Object value) { if (this==value) return true; if (!(value instanceof Key)) return false; Key other=(Key)value; return java.util.Objects.equals(dimension,other.dimension) && java.util.Objects.equals(faction,other.faction) && java.util.Objects.equals(squad,other.squad) && java.util.Objects.equals(x,other.x) && java.util.Objects.equals(y,other.y) && java.util.Objects.equals(z,other.z) && java.util.Objects.equals(width,other.width) && java.util.Objects.equals(height,other.height); }
+public int depth() { return depth; }
+@Override public int hashCode() { return java.util.Objects.hash(dimension,faction,squad,x,y,z,width,height,depth); }
+@Override public boolean equals(Object value) { if (this==value) return true; if (!(value instanceof Key)) return false; Key other=(Key)value; return java.util.Objects.equals(dimension,other.dimension) && java.util.Objects.equals(faction,other.faction) && java.util.Objects.equals(squad,other.squad) && java.util.Objects.equals(x,other.x) && java.util.Objects.equals(y,other.y) && java.util.Objects.equals(z,other.z) && java.util.Objects.equals(width,other.width) && java.util.Objects.equals(height,other.height) && depth==other.depth; }
 }
     private static final class Work {
         final int[] heights = new int[SIZE * SIZE];
@@ -69,8 +71,11 @@ public int height() { return height; }
         });
         int gx = Math.floorDiv(fieldAnchor.getX(), 4) * 4 + 2;
         int gz = Math.floorDiv(fieldAnchor.getZ(), 4) * 4 + 2;
+        AxisAlignedBB body = npc.getEntityBoundingBox();
         Key key = new Key(Integer.toString(npc.world.provider.getDimension()), npc.getFaction().id, squad, gx, fieldAnchor.getY(), gz,
-            Math.max(1, (int) Math.ceil(npc.width * 10)), Math.max(1, (int) Math.ceil(npc.height * 10)));
+            Math.max(1, (int) Math.ceil((body.maxX - body.minX) * 10 - 1.0E-6)),
+            Math.max(1, (int) Math.ceil((body.maxY - body.minY) * 10 - 1.0E-6)),
+            Math.max(1, (int) Math.ceil((body.maxZ - body.minZ) * 10 - 1.0E-6)));
         if (Math.abs(npc.posX - gx) > 15 || Math.abs(npc.posZ - gz) > 15) return destination;
         Work work = FIELDS.get(key);
         if (work == null) {
@@ -134,7 +139,7 @@ public int height() { return height; }
             if (level == null || time - work.touched > 80) { idle++; continue; }
             int cursor = work.cursor++;
             work.heights[cursor] = sample(level,key.x() - 16 + cursor % SIZE,key.y(),key.z() - 16 + cursor / SIZE,
-                key.width() / 10.0,key.height() / 10.0);
+                key.width() / 10.0,key.height() / 10.0,key.depth() / 10.0);
             sampled++; idle = 0;
         }
     }
@@ -148,13 +153,13 @@ public int height() { return height; }
         return best;
     }
 
-    private static int sample(WorldServer level,int x,int desiredY,int z,double width,double height) {
+    private static int sample(WorldServer level,int x,int desiredY,int z,double width,double height,double depth) {
         for (int d=0;d<=3;d++) for (int sign:new int[]{1,-1}) {
             int y=desiredY+d*sign;BlockPos feet=new BlockPos(x,y,z);
             if (y<=0 || y+height>=256 || !level.isBlockLoaded(feet)) continue;
             if (!top.npcpathfindinglegacy.compat.LegacyCollision.safeSupport(level,feet.down())) continue;
             double floor=top.npcpathfindinglegacy.pathfinding.GroundSurface.bodyY(level,feet);
-            AxisAlignedBB body=new AxisAlignedBB(x+0.5-width/2,floor+1.0E-5,z+0.5-width/2,x+0.5+width/2,floor+height,z+0.5+width/2);
+            AxisAlignedBB body=new AxisAlignedBB(x+0.5-width/2,floor+1.0E-5,z+0.5-depth/2,x+0.5+width/2,floor+height,z+0.5+depth/2);
             if (top.npcpathfindinglegacy.compat.LegacyCollision.loaded(level,body) && top.npcpathfindinglegacy.compat.LegacyCollision.blockBoxes(level,body,null).isEmpty()
                 && !level.getBlockState(feet).getMaterial().isLiquid()) return y;
         }

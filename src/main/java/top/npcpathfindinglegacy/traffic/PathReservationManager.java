@@ -20,10 +20,10 @@ public final class PathReservationManager {
         }
     }
     private static final class Presence {
-        final double x, y, z, radius;
+        final double x, y, z, radiusX, radiusZ;
         final long touched;
-        Presence(double x, double y, double z, double radius, long touched) {
-            this.x = x; this.y = y; this.z = z; this.radius = radius; this.touched = touched;
+        Presence(double x, double y, double z, double radiusX, double radiusZ, long touched) {
+            this.x = x; this.y = y; this.z = z; this.radiusX = radiusX; this.radiusZ = radiusZ; this.touched = touched;
         }
     }
     private static final class Request {
@@ -81,7 +81,10 @@ public final class PathReservationManager {
         return region != null && (region.owner != null && now - region.progressed < 120 || now - request.joined < 120);
     }
     void observe(UUID id, double x, double y, double z, double radius, long now) {
-        presence.put(id, new Presence(x,y,z,radius,now));
+        observe(id,x,y,z,radius,radius,now);
+    }
+    void observe(UUID id, double x, double y, double z, double radiusX, double radiusZ, long now) {
+        presence.put(id, new Presence(x,y,z,radiusX,radiusZ,now));
     }
 
     Permission request(UUID id, long regionId, int priority, long now) {
@@ -136,8 +139,8 @@ public final class PathReservationManager {
             && now - e.getValue().touched <= 40 && inside(region,e.getValue())).map(Map.Entry::getKey).min(UUID::compareTo).orElse(null);
     }
     private boolean inside(Region region, Presence p) {
-        for (int x = (int)Math.floor(p.x - p.radius); x <= (int)Math.floor(p.x + p.radius); x++)
-            for (int z = (int)Math.floor(p.z - p.radius); z <= (int)Math.floor(p.z + p.radius); z++)
+        for (int x = (int)Math.floor(p.x - p.radiusX); x <= (int)Math.floor(p.x + p.radiusX); x++)
+            for (int z = (int)Math.floor(p.z - p.radiusZ); z <= (int)Math.floor(p.z + p.radiusZ); z++)
                 for (int y = (int)Math.floor(p.y - 0.1); y <= (int)Math.floor(p.y + 0.1); y++)
                     if (region.cells.contains(new GridPos(x,y,z))) return true;
         return false;

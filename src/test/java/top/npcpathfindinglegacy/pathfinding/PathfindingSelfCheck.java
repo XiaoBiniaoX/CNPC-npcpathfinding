@@ -17,6 +17,7 @@ public final class PathfindingSelfCheck {
     public static void main(String[] args) {
         DefaultPathfindingSelfCheck.run();
         MajorUpdateSelfCheck.run();
+        WallRouteSelfCheck.run();
         top.npcpathfindinglegacy.traffic.TrafficSelfCheck.run();
         for (int tendency = 0; tendency <= 100; tendency++) {
             for (int rise = 0; rise <= 1; rise++) {
@@ -57,6 +58,11 @@ public final class PathfindingSelfCheck {
         PlannedRoute onWall = plan(ledge, WALL, new GridPos(0, 2, 0), goal, top.npcpathfindinglegacy.compat.Immutable.set());
         require(onWall != null && onWall.reached() && onWall.steps().get(0).action() == Action.WALL,
             "Replanning from mid-wall must keep the initial attachment");
+        PlannedRoute descend = plan(ledge, new RoutePlanner.Settings(2, 50, 50, 0, 0, 5000), goal, start,
+            top.npcpathfindinglegacy.compat.Immutable.set());
+        require(descend != null && descend.reached()
+            && descend.steps().stream().anyMatch(s -> s.action() == Action.WALL),
+            "Wall mode must enter the wall from the platform and descend");
 
         Fixture platforms = new Fixture(8, 9, 1);
         for (int x : new int[]{0, 3, 6}) platforms.set(x, 0, 0, SOLID);

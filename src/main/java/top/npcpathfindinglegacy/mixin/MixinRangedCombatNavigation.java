@@ -26,7 +26,8 @@ public abstract class MixinRangedCombatNavigation {
             if (TacticsRuntime.holdsPosition(npc)) npc.getNavigator().clearPath();
             else npc.getNavigator().tryMoveToEntityLiving(attackTarget,1.0);
         } else if (!TacticsRuntime.active(npc) && npc.ais.onAttack == 0 && attackTarget != null && attackTarget.isEntityAlive()
-            && npc.getNavigator() instanceof EnhancedPathNavigator && ((EnhancedPathNavigator)(npc.getNavigator())).combatMode()) {
+            && npc.getNavigator() instanceof EnhancedPathNavigator && (((EnhancedPathNavigator)npc.getNavigator()).combatMode()
+                || ((EnhancedPathNavigator)npc.getNavigator()).wallMode())) {
             ((EnhancedPathNavigator)(npc.getNavigator())).tryMoveToEntityLiving(attackTarget, 1.0);
         }
     }
@@ -34,14 +35,16 @@ public abstract class MixinRangedCombatNavigation {
     @Redirect(method = "func_75246_d", at = @At(value = "FIELD",
         target = "Lnoppes/npcs/entity/data/DataAI;directLOS:Z"), remap = false)
     private boolean npcpathfindinglegacy$skipNativeApproach(DataAI ai) {
-        return !TacticsRuntime.passiveRanged(npc) && ai.directLOS;
+        return !TacticsRuntime.passiveRanged(npc) && !(npc.getNavigator() instanceof EnhancedPathNavigator
+            && ((EnhancedPathNavigator)npc.getNavigator()).wallMode()) && ai.directLOS;
     }
 
     @Redirect(method = "func_75246_d", at = @At(value = "INVOKE",
         target = "Lnet/minecraft/pathfinding/PathNavigate;func_75499_g()V"), remap = false)
     private void npcpathfindinglegacy$preserveRangedPositioning(PathNavigate navigation) {
         if (TacticsRuntime.active(npc)) return;
-        if (!(navigation instanceof EnhancedPathNavigator) || !((EnhancedPathNavigator)(navigation)).combatMode()) navigation.clearPath();
+        if (!(navigation instanceof EnhancedPathNavigator) || !(((EnhancedPathNavigator)navigation).combatMode()
+            || ((EnhancedPathNavigator)navigation).wallMode())) navigation.clearPath();
     }
 
     @Redirect(method = "func_75251_c", at = @At(value = "INVOKE",

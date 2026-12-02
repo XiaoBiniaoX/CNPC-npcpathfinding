@@ -53,6 +53,14 @@ public final class TrafficSelfCheck {
 
     private static void observe(PathReservationManager manager,UUID id,double x,long tick) { manager.observe(id,x,1,0.5,0.3,tick); }
     private static void reservations() {
+        PathReservationManager rectangular = new PathReservationManager();
+        long rectangularRegion = rectangular.register(Collections.singleton(new GridPos(0,1,0)),0);
+        rectangular.observe(A,1.5,1,0.5,0.3,1.2,0);
+        require(!rectangular.occupies(rectangularRegion,A),"Long Z extent must not falsely occupy a neighboring X passage");
+        rectangular.observe(A,0.5,1,1.5,0.3,1.2,1);
+        require(rectangular.occupies(rectangularRegion,A),"Long Z extent must retain occupancy until the tail clears");
+        rectangular.observe(A,0.5,1,2.3,0.3,1.2,2);
+        require(!rectangular.occupies(rectangularRegion,A),"Rectangular body must release passage once both extents clear");
         Set<GridPos> corridor = new HashSet<>();
         for (int x = 0; x < 10; x++) corridor.add(new GridPos(x,1,0));
         PathReservationManager m = new PathReservationManager(); long region = m.register(corridor,0);

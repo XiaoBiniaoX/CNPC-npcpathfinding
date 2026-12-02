@@ -1,5 +1,8 @@
 package top.npcpathfindinglegacy.pathfinding;
 
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.Map;
 /** Frozen block classifications. Unknown/unloaded cells are always blocked. */
 public final class TerrainSnapshot {
     public static final int BODY = 1;
@@ -14,12 +17,20 @@ public final class TerrainSnapshot {
     private static final int[] WALL_FACES = {WALL_SOUTH, WALL_NORTH, WALL_EAST, WALL_WEST};
 
     private final GridPos minimum;
-    private final int sizeX, sizeY, sizeZ, bodyHeight, bodyRadius;
+    private final int sizeX, sizeY, sizeZ;
     private final byte[] blocks;
     private final byte[] sightBlocked;
     private final short[] supportHeights;
     private final boolean swimming;
-    private final double bodyWidth, actualBodyHeight;
+    private final double bodyWidth, actualBodyHeight, bodyDepth;
+    public static final class LadderOffset {
+        public static final LadderOffset ZERO = new LadderOffset(0,0);
+        private final double x,z;
+        public LadderOffset(double x,double z) { this.x=x; this.z=z; }
+        public double x() { return x; }
+        public double z() { return z; }
+    }
+    private final Map<GridPos,LadderOffset> ladderOffsets;
 
     public TerrainSnapshot(GridPos minimum, int sizeX, int sizeY, int sizeZ,
                            int bodyHeight, int bodyRadius, boolean swimming, byte[] blocks) {
@@ -43,7 +54,20 @@ public final class TerrainSnapshot {
 
     public TerrainSnapshot(GridPos minimum, int sizeX, int sizeY, int sizeZ,
                            int bodyHeight, int bodyRadius, boolean swimming, byte[] blocks,
-                           double bodyWidth, double actualBodyHeight, byte[] sightBlocked, short[] supportHeights) {
+                            double bodyWidth, double actualBodyHeight, byte[] sightBlocked, short[] supportHeights) {
+        this(minimum, sizeX, sizeY, sizeZ, swimming, blocks, bodyWidth, actualBodyHeight, bodyWidth, sightBlocked, supportHeights);
+    }
+
+    public TerrainSnapshot(GridPos minimum, int sizeX, int sizeY, int sizeZ,
+                           boolean swimming, byte[] blocks, double bodyWidth, double actualBodyHeight,
+                           double bodyDepth, byte[] sightBlocked, short[] supportHeights) {
+        this(minimum,sizeX,sizeY,sizeZ,swimming,blocks,bodyWidth,actualBodyHeight,bodyDepth,
+            sightBlocked,supportHeights,Collections.emptyMap());
+    }
+
+    public TerrainSnapshot(GridPos minimum, int sizeX, int sizeY, int sizeZ,
+                           boolean swimming, byte[] blocks, double bodyWidth, double actualBodyHeight,
+                           double bodyDepth, byte[] sightBlocked, short[] supportHeights, Map<GridPos,LadderOffset> ladderOffsets) {
         if (sizeX <= 0 || sizeY <= 0 || sizeZ <= 0
             || (long) sizeX * sizeY * sizeZ != blocks.length) {
             throw new IllegalArgumentException("Invalid snapshot dimensions");
@@ -52,11 +76,11 @@ public final class TerrainSnapshot {
         this.sizeX = sizeX;
         this.sizeY = sizeY;
         this.sizeZ = sizeZ;
-        this.bodyHeight = bodyHeight;
-        this.bodyRadius = bodyRadius;
         this.swimming = swimming;
         this.bodyWidth = bodyWidth;
         this.actualBodyHeight = actualBodyHeight;
+        this.bodyDepth = bodyDepth;
+        this.ladderOffsets = Collections.unmodifiableMap(new HashMap<>(ladderOffsets));
         this.blocks = blocks.clone();
         if (sightBlocked != null && sightBlocked.length != blocks.length) throw new IllegalArgumentException("Invalid sight snapshot");
         this.sightBlocked = sightBlocked == null ? null : sightBlocked.clone();
@@ -88,10 +112,10 @@ public final class TerrainSnapshot {
 
     private boolean shortcutCollisionClear(double x, double y, double z) {
         if (sightBlocked == null) return true;
-        double half = bodyWidth * 0.5;
+        double half = bodyWidth * 0.5, halfDepth = bodyDepth * 0.5;
         for (int py = (int)Math.floor(y + 1.0E-6); py <= (int)Math.floor(y + actualBodyHeight - 1.0E-6); py++)
             for (int px = (int)Math.floor(x - half + 1.0E-6); px <= (int)Math.floor(x + half - 1.0E-6); px++)
-                for (int pz = (int)Math.floor(z - half + 1.0E-6); pz <= (int)Math.floor(z + half - 1.0E-6); pz++) {
+                for (int pz = (int)Math.floor(z - halfDepth + 1.0E-6); pz <= (int)Math.floor(z + halfDepth - 1.0E-6); pz++) {
                     int sx = px - minimum.x(), sy = py - minimum.y(), sz = pz - minimum.z();
                     if (sx < 0 || sy < 0 || sz < 0 || sx >= sizeX || sy >= sizeY || sz >= sizeZ
                         || sightBlocked[(sy * sizeZ + sz) * sizeX + sx] != 0) return false;
@@ -128,8 +152,9 @@ public final class TerrainSnapshot {
 
     public boolean jumpBodyClear(double x, double y, double z) {
         double halfWidth = bodyWidth * 0.5;
+        double halfDepth = bodyDepth * 0.5;
         int minX = (int) Math.floor(x - halfWidth + 1.0E-6), maxX = (int) Math.floor(x + halfWidth - 1.0E-6);
-        int minZ = (int) Math.floor(z - halfWidth + 1.0E-6), maxZ = (int) Math.floor(z + halfWidth - 1.0E-6);
+        int minZ = (int) Math.floor(z - halfDepth + 1.0E-6), maxZ = (int) Math.floor(z + halfDepth - 1.0E-6);
         int minY = (int) Math.floor(y + 1.0E-6), maxY = (int) Math.floor(y + actualBodyHeight - 1.0E-6);
         for (int py = minY; py <= maxY; py++) {
             for (int px = minX; px <= maxX; px++) {
@@ -150,15 +175,77 @@ public final class TerrainSnapshot {
     }
 
     public boolean bodyClear(GridPos feet) {
-        for (int y = 0; y < bodyHeight; y++) {
-            for (int dx = -bodyRadius; dx <= bodyRadius; dx++) {
-                for (int dz = -bodyRadius; dz <= bodyRadius; dz++) {
-                    if ((flags(feet.offset(dx, y, dz)) & BODY) == 0) return false;
-                }
-            }
-        }
         double snow=snowHeight(feet);
-        return supportHeights==null || jumpBodyClear(feet.x()+0.5,feet.y()+Math.max(0,snow),feet.z()+0.5);
+        LadderOffset offset = ladderOffsets.getOrDefault(feet,LadderOffset.ZERO);
+        return jumpBodyClear(feet.x()+0.5+offset.x(),feet.y()+Math.max(0,snow),feet.z()+0.5+offset.z());
+    }
+
+    public static final class Point {
+        private final double x, y, z;
+        public Point(double x, double y, double z) { this.x = x; this.y = y; this.z = z; }
+        public double x() { return x; }
+        public double y() { return y; }
+        public double z() { return z; }
+        public double distance(Point other) {
+            double dx = x - other.x, dy = y - other.y, dz = z - other.z;
+            return Math.sqrt(dx * dx + dy * dy + dz * dz);
+        }
+    }
+
+    public boolean lineOfSight(Point from, Point to) {
+        int samples = Math.max(1, (int)Math.ceil(from.distance(to) * 4));
+        for (int i = 0; i <= samples; i++) {
+            double t = i / (double)samples;
+            GridPos pos = new GridPos((int)Math.floor(from.x() + (to.x() - from.x()) * t),
+                (int)Math.floor(from.y() + (to.y() - from.y()) * t), (int)Math.floor(from.z() + (to.z() - from.z()) * t));
+            int x = pos.x() - minimum.x(), y = pos.y() - minimum.y(), z = pos.z() - minimum.z();
+            if (x < 0 || y < 0 || z < 0 || x >= sizeX || y >= sizeY || z >= sizeZ
+                || (sightBlocked == null ? (flags(pos) & BODY) == 0 : sightBlocked[(y * sizeZ + z) * sizeX + x] != 0)) return false;
+        }
+        return true;
+    }
+
+    /** Wall mode shortcuts use the same shifted centers as their climbing endpoints. */
+    public boolean wallGroundLineClear(GridPos from, GridPos to) {
+        Point a = point(from), b = point(to);
+        if (Math.abs(a.y() - b.y()) > 1.0E-6) return false;
+        int samples = Math.max(1, (int)Math.ceil(a.distance(b) * 10));
+        for (int i = 0; i <= samples; i++) {
+            double t = i / (double)samples, x = a.x() + (b.x() - a.x()) * t, z = a.z() + (b.z() - a.z()) * t;
+            GridPos feet = new GridPos((int)Math.floor(x), (int)Math.floor(a.y()), (int)Math.floor(z));
+            if (!fullSupport(feet) || (flags(feet) & (WATER | LADDER)) != 0
+                || !jumpBodyClear(x, a.y(), z) || !shortcutCollisionClear(x, a.y(), z)) return false;
+        }
+        return true;
+    }
+
+    public Point point(GridPos feet) {
+        LadderOffset offset = ladderOffsets.getOrDefault(feet, LadderOffset.ZERO);
+        double y = feet.y() + Math.max(0, snowHeight(feet));
+        if (supportHeights != null && snowHeight(feet) < 0 && (flags(feet.below()) & SUPPORT) != 0) {
+            GridPos below = feet.below();
+            int index = ((below.y() - minimum.y()) * sizeZ + below.z() - minimum.z()) * sizeX + below.x() - minimum.x();
+            y = below.y() + supportHeights[index] / 1000.0;
+        }
+        return new Point(feet.x() + 0.5 + offset.x(), y, feet.z() + 0.5 + offset.z());
+    }
+
+    /** Sweeps the body and attachment along a 3D shortcut without crossing an unsupported void. */
+    public boolean climbLineClear(GridPos from, GridPos to, boolean ladder) {
+        int wall = wallDirection(from);
+        if (!ladder && (wall < 0 || wall != wallDirection(to))) return false;
+        Point a = point(from), b = point(to);
+        int samples = Math.max(1, (int)Math.ceil(a.distance(b) * 10));
+        for (int i = 0; i <= samples; i++) {
+            double t = i / (double)samples;
+            GridPos cell = new GridPos((int)Math.floor(from.x() + 0.5 + (to.x() - from.x()) * t),
+                (int)Math.floor(from.y() + (to.y() - from.y()) * t + 1.0E-6),
+                (int)Math.floor(from.z() + 0.5 + (to.z() - from.z()) * t));
+            if (ladder ? !ladder(cell) : wallDirection(cell) != wall) return false;
+            if (!jumpBodyClear(a.x() + (b.x() - a.x()) * t, a.y() + (b.y() - a.y()) * t,
+                a.z() + (b.z() - a.z()) * t)) return false;
+        }
+        return true;
     }
 
     public boolean standable(GridPos feet, boolean ladders) {
