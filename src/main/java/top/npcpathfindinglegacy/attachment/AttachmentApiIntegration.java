@@ -25,6 +25,6 @@ public final class AttachmentApiIntegration {
     private static EntityDimensions modifyDimensions(EntityNPCInterface npc, Pose pose,
                                                      NpcHitboxSize effectiveSize, EntityDimensions resolvedDimensions) {
         AttachmentState state = AttachmentState.of(npc);
-        return state.sideways() ? new AttachedDimensions(resolvedDimensions, state.up(), effectiveSize) : resolvedDimensions;
+        return state.sideways() ? new AttachedDimensions(resolvedDimensions, state.up()) : resolvedDimensions;
     }
 }

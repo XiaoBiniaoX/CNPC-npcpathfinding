@@ -2,6 +2,7 @@ package top.npcpathfindinglegacy.attachment.mixin;
 
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.syncher.EntityDataAccessor;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.util.Mth;
@@ -39,6 +40,11 @@ public abstract class MixinNpcAttachment implements AttachmentState.Host {
     @Inject(method = "m_7023_", at = @At("HEAD"), cancellable = true, remap = false)
     private void npcpathfindinglegacy$surfaceTravel(Vec3 input, CallbackInfo ci) {
         if (npcpathfindinglegacy$attachment().travel(input)) ci.cancel();
+    }
+    @Inject(method = "isInRange(Lnet/minecraft/world/entity/Entity;D)Z", at = @At("HEAD"), cancellable = true, remap = false)
+    private void npcpathfindinglegacy$surfaceRange(Entity target, double range, CallbackInfoReturnable<Boolean> cir) {
+        AttachmentState state = npcpathfindinglegacy$attachment();
+        if (state.sideways()) cir.setReturnValue(state.inRange(target, range));
     }
     @Inject(method = "shoot(DDDILnet/minecraft/world/item/ItemStack;Z)Lnoppes/npcs/entity/EntityProjectile;", at = @At("HEAD"), cancellable = true, remap = false)
     private void npcpathfindinglegacy$surfaceShot(double x, double y, double z, int accuracy, ItemStack item, boolean indirect,

@@ -34,7 +34,8 @@ public final class AttachedDimensions extends EntityDimensions {
         return SupportGeometry.box(new Point(x, y, z), up, localWidth, localHeight, localDepth);
     }
     @Override public EntityDimensions scale(float horizontal, float vertical) {
-        return new AttachedDimensions(original.scale(horizontal, vertical), up);
+        return new AttachedDimensions(original.scale(horizontal, vertical), up,
+            localWidth * horizontal, localHeight * vertical, localDepth * horizontal);
     }
     public static EntityDimensions unwrap(EntityDimensions size) {
         return size instanceof AttachedDimensions attached ? attached.original : size;

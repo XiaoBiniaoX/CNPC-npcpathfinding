@@ -96,9 +96,9 @@ public final class RoutePlanner {
             }
         }
         boolean reached = reachedGoal(best.pos(), goal, radius);
-        if (best == first || (!reached && (bestScore >= partialScore(start, goal) - 0.75
+        if (!reached && (best == first || bestScore >= partialScore(start, goal) - 0.75
             || start.manhattan(best.pos()) < 2
-            || (!settings.costAware() && goal.y() > start.y() + 1 && best.pos().y() <= start.y())))) return null;
+            || (!settings.costAware() && goal.y() > start.y() + 1 && best.pos().y() <= start.y()))) return null;
         List<Step> steps = new ArrayList<>();
         for (SearchNode n = best; n != null; n = n.parent()) steps.add(new Step(n.pos(), n.action()));
         Collections.reverse(steps);

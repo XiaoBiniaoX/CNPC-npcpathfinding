@@ -173,6 +173,12 @@ final class MajorUpdateSelfCheck {
 
     private static void checkWandWaypoints() {
         Grid terrain = new Grid(30,30);
+        GridPos cell = new GridPos(3,1,3);
+        for (int mode : new int[]{1,3,4,5,7}) {
+            PlannedRoute centered = new RoutePlanner(terrain.freeze(),new RoutePlanner.Settings(mode,50,50,0,8,5000),Set.of()).search(cell,cell,0);
+            require(centered != null && centered.reached() && centered.steps().size() == 1,
+                "An already-reached grid cell must retain its final off-grid position correction, mode=" + mode);
+        }
         List<GridPos> waypoints = List.of(new GridPos(3,1,3),new GridPos(24,1,3),new GridPos(24,1,24),new GridPos(3,1,24),new GridPos(3,1,3));
         for (int mode = 1; mode <= 7; mode++) {
             GridPos current = waypoints.get(0);

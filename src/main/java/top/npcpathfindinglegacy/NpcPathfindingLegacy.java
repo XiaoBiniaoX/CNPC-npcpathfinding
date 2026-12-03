@@ -19,7 +19,7 @@ import top.npcpathfindinglegacy.attachment.AttachmentApiIntegration;
 public final class NpcPathfindingLegacy {
     public static final String MOD_ID = "npcpathfindinglegacy";
     public static final String NAME = "NPC Pathfinding Legacy";
-    public static final String VERSION = "2.0.8";
+    public static final String VERSION = "2.1.0";
     public static final Logger LOG = LogUtils.getLogger();
 
     public NpcPathfindingLegacy() {

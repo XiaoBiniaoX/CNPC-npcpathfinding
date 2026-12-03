@@ -117,10 +117,11 @@ public final class SurfacePlanner {
             if (valid(to) && world.line(a, point(to), from.up)) result.add(new Move(to, List.of(step(to, point(to)))));
         }
         if (from.action != Action.LADDER) {
-            int radius = Math.max(2, (int)Math.ceil(world.height / 2) + 1);
             for (SupportDirection up : SupportDirection.values()) {
                 if (up.dot(from.up) != 0) continue;
-                for (int i = -radius; i <= radius; i++) for (int j = -radius; j <= radius; j++) {
+                int fromRadius = Math.max(2, (int)Math.ceil(SupportGeometry.turnClearance(up, from.up, world.width, world.height, world.depth)) + 1);
+                int toRadius = Math.max(2, (int)Math.ceil(SupportGeometry.turnClearance(from.up, up, world.width, world.height, world.depth)) + 1);
+                for (int i = -fromRadius; i <= fromRadius; i++) for (int j = -toRadius; j <= toRadius; j++) {
                     Frame to = new Frame(from.pos.offset(from.up.x*i + up.x*j, from.up.y*i + up.y*j, from.up.z*i + up.z*j), up, action(up));
                     if (!valid(to)) continue;
                     Point b = point(to);
@@ -150,13 +151,21 @@ public final class SurfacePlanner {
         if (combat == null || !combat.ranged()) return frame.pos.distanceSquared(goal) <= accuracy * accuracy;
         Point p = point(frame), target = combat.exactThreat();
         if (target == null) return combat.accepts(terrain, frame.pos);
-        double distance = p.distance(target);
+        double distance = combat.distanceFrom(world.box(p, frame.up), p);
         Point eye = new Point(p.x() + frame.up.x * combat.eyeHeight(), p.y() + frame.up.y * combat.eyeHeight(), p.z() + frame.up.z * combat.eyeHeight());
         return distance >= combat.minimumRange() && distance <= combat.maximumRange() && (!combat.requiresSight()
             || terrain.lineOfSight(eye, new Point(target.x(), target.y() + combat.targetEyeHeight(), target.z())));
     }
     private double remaining(Frame frame, GridPos goal, int accuracy) {
-        return combat != null && combat.ranged() ? combat.heuristic(frame.pos) : Math.max(0, Math.sqrt(frame.pos.distanceSquared(goal)) - accuracy);
+        if (combat != null && combat.ranged()) {
+            if (combat.exactThreat() != null) {
+                Point p = point(frame);
+                double distance = combat.distanceFrom(world.box(p, frame.up), p);
+                return Math.max(0, Math.max(combat.minimumRange() - distance, distance - combat.maximumRange()));
+            }
+            return combat.heuristic(frame.pos);
+        }
+        return Math.max(0, Math.sqrt(frame.pos.distanceSquared(goal)) - accuracy);
     }
     private PlannedRoute finish(Node last, GridPos goal, boolean reached) {
         List<Node> chain = new ArrayList<>();

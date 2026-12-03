@@ -5,6 +5,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -20,6 +21,7 @@ public final class AttachmentState {
     private SupportDirection up = SupportDirection.UP;
     private boolean attached;
     private Vec3 wanted = Vec3.ZERO;
+    private Vec3 impulse = Vec3.ZERO;
     private SupportDirection previous = SupportDirection.UP;
     private int changedAt;
 
@@ -34,7 +36,25 @@ public final class AttachmentState {
             && data.npcpathfindinglegacy$getMode() == 2 && npc.ais.movementType == 0
             && npc.isAlive() && !npc.isPassenger() && !npc.isInWater();
     }
-    public AABB localBox() { return AttachedDimensions.unwrap(npc.getDimensions(npc.getPose())).makeBoundingBox(0, 0, 0); }
+    public AABB localBox() {
+        var dimensions = npc.getDimensions(npc.getPose());
+        if (dimensions instanceof AttachedDimensions attached)
+            return localBox(attached.localWidth, attached.localHeight, attached.localDepth);
+        AABB box = dimensions.makeBoundingBox(0, 0, 0);
+        return localBox(box.getXsize(), box.getYsize(), box.getZsize());
+    }
+    private static AABB localBox(double width, double height, double depth) {
+        return new AABB(-width / 2, 0, -depth / 2, width / 2, height, depth / 2);
+    }
+    public boolean inRange(Entity target, double range) {
+        if (!sideways()) return npc.isInRange(target, range);
+        if (target.getY() < npc.level().getMinBuildHeight()) return false;
+        AABB body = npc.getBoundingBox(), other = target.getBoundingBox();
+        double dx = Math.max(0, Math.max(body.minX - other.maxX, other.minX - body.maxX));
+        double dy = Math.max(0, Math.max(body.minY - other.maxY, other.minY - body.maxY));
+        double dz = Math.max(0, Math.max(body.minZ - other.maxZ, other.minZ - body.maxZ));
+        return dx <= range && dy <= range && dz <= range;
+    }
     public boolean contact(Vec3 foot, SupportDirection normal) {
         AABB local = localBox();
         // Thin slab immediately behind the entire foot pad; a nearby wall alone is insufficient.
@@ -62,9 +82,14 @@ public final class AttachmentState {
     }
     public boolean canTurn(Vec3 from, SupportDirection old, Vec3 to, SupportDirection next) {
         if (old.dot(next) != 0 || !valid(from, old) || !valid(to, next)) return false;
-        double h = localBox().getYsize() / 2;
+        AABB local = localBox();
+        double h = local.getYsize() / 2;
         Vec3 oldCenter = from.add(old.x*h, old.y*h, old.z*h), newCenter = to.add(next.x*h, next.y*h, next.z*h);
-        return oldCenter.distanceTo(newCenter) <= 0.03 || from.distanceTo(to) <= 0.03;
+        if (oldCenter.distanceTo(newCenter) <= 0.03 || from.distanceTo(to) <= 0.03) return true;
+        double fromSpan = SupportGeometry.turnClearance(old, next, local.getXsize(), local.getYsize(), local.getZsize());
+        double toSpan = SupportGeometry.turnClearance(next, old, local.getXsize(), local.getYsize(), local.getZsize());
+        return from.add(-next.x * fromSpan, -next.y * fromSpan, -next.z * fromSpan)
+            .distanceTo(to.add(-old.x * toSpan, -old.y * toSpan, -old.z * toSpan)) <= 0.03;
     }
     public boolean attach(SupportDirection normal, Vec3 foot) {
         if (!enabled(npc) || !valid(foot, normal)) return false;
@@ -89,7 +114,9 @@ public final class AttachmentState {
         Vec3 center = box.getCenter();
         npc.setPos(center.x, center.y - local.getYsize() / 2, center.z);
         wanted = Vec3.ZERO;
+        impulse = Vec3.ZERO;
     }
+    public void addKnockback(Vec3 motion) { impulse = impulse.add(motion); }
     private void set(SupportDirection normal, boolean attached) {
         if (up == normal && this.attached == attached) return;
         previous = up; changedAt = npc.tickCount;
@@ -117,13 +144,16 @@ public final class AttachmentState {
         if (!attached) return false;
         if (npc.level().isClientSide) { npc.calculateEntityAnimation(true); return true; }
         if (!enabled(npc) || !contact(npc.position(), up)) { detach(); return false; }
-        npc.setSprinting(false); npc.setJumping(false); npc.fallDistance = 0;
+        npc.setSprinting(sprinting()); npc.setJumping(false); npc.fallDistance = 0;
         Point local = up.toLocal(wanted.x, wanted.y, wanted.z);
         Point world = up.toWorld(local.x(), Math.min(0, local.y()) - 0.08, local.z());
+        Vec3 external = impulse;
+        impulse = impulse.scale(0.5);
+        if (impulse.lengthSqr() < 1.0E-5) impulse = Vec3.ZERO;
         Vec3 before = npc.position();
         float step = npc.maxUpStep(); npc.setMaxUpStep(0);
         npc.setOnGround(false);
-        npc.move(MoverType.SELF, new Vec3(world.x(), world.y(), world.z()));
+        npc.move(MoverType.SELF, new Vec3(world.x() + external.x, world.y() + external.y, world.z() + external.z));
         npc.setMaxUpStep(step);
         Vec3 moved = npc.position().subtract(before);
         npc.setDeltaMovement(moved.scale(0.91));
@@ -150,11 +180,19 @@ public final class AttachmentState {
         if (!attached && !attach(normal, npc.position())) return false;
         Vec3 delta = target.subtract(npc.position());
         double length = delta.length();
-        setMotion(length < 1.0E-6 ? Vec3.ZERO : delta.scale(Math.min(0.5, Math.min(0.16, speed * 0.14) / length)));
+        boolean sprint = npc.ais instanceof IDataAIPathfinding data && data.npcpathfindinglegacy$getAllowSprint()
+            && npc.getNavigation() instanceof top.npcpathfindinglegacy.pathfinding.EnhancedPathNavigator navigation
+            && navigation.maySprint();
+        double maxStep = sprint ? 0.20 : 0.16;
+        setMotion(length < 1.0E-6 ? Vec3.ZERO : delta.scale(Math.min(0.5, Math.min(maxStep, speed * 0.14 * (sprint ? 1.25 : 1.0)) / length)));
         npc.setDeltaMovement(wanted); npc.hasImpulse = true;
         npc.getMoveControl().setWantedPosition(npc.getX(), npc.getY(), npc.getZ(), 0);
-        npc.setZza(0); npc.setXxa(0); npc.setJumping(false); npc.setSprinting(false);
+        npc.setZza(0); npc.setXxa(0); npc.setJumping(false); npc.setSprinting(sprinting());
         return true;
+    }
+    private boolean sprinting() {
+        return wanted.lengthSqr() > 1.0E-6 && npc.getNavigation() instanceof top.npcpathfindinglegacy.pathfinding.EnhancedPathNavigator navigation
+            && navigation.maySprint();
     }
     public Vec3 eyePosition() {
         double height = localBox().getYsize() * 0.85;

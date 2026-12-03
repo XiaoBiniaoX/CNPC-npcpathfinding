@@ -1,6 +1,8 @@
 package top.npcpathfindinglegacy.pathfinding;
 
 import java.util.Map;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.AABB;
 
 /** Frozen block classifications. Unknown/unloaded cells are always blocked. */
 public final class TerrainSnapshot {
@@ -221,6 +223,12 @@ public final class TerrainSnapshot {
             y = below.y() + supportHeights[index] / 1000.0;
         }
         return new Point(feet.x() + 0.5 + offset.x(), y, feet.z() + 0.5 + offset.z());
+    }
+
+    public AABB bodyBox(GridPos feet) {
+        Point p = point(feet);
+        return new AABB(p.x() - bodyWidth / 2, p.y(), p.z() - bodyDepth / 2,
+            p.x() + bodyWidth / 2, p.y() + actualBodyHeight, p.z() + bodyDepth / 2);
     }
 
     /** Sweeps the body and attachment along a 3D shortcut, never across an unsupported void. */

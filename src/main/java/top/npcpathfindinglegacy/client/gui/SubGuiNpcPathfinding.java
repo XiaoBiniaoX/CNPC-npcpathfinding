@@ -41,7 +41,10 @@ public final class SubGuiNpcPathfinding extends SettingsPanel implements ITextfi
             Packets.sendServer(new SPacketMenuGet(EnumMenuType.AI));
         }
         int y = controlsTop();
-        if (mode == 2) addSlider(new GuiSliderNop(this, 7, right(), y + 24, detailWidth(), 22,
+        if (mode == 2) {
+            button(5,guiLeft + imageWidth - 76,y,58,
+                settings.npcpathfindinglegacy$getAllowSprint() ? "gui.yes" : "gui.no",false);
+            addSlider(new GuiSliderNop(this, 7, right(), y + 48, detailWidth(), 22,
             (settings.npcpathfindinglegacy$getWallPreference() - 1) / 3F) {
             @Override protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTicks) {
                 int left = getX() + 4, length = getWidth() - 8, lineY = getY() + 16;
@@ -64,7 +67,8 @@ public final class SubGuiNpcPathfinding extends SettingsPanel implements ITextfi
                 SubGuiNpcPathfinding.this.mouseDragged(this);
                 return true;
             }
-        });
+            });
+        }
         if (mode == 1) {
             number(1,guiLeft + imageWidth - 66,y,settings.npcpathfindinglegacy$getWalkTendency(),0,100);
             number(2,guiLeft + imageWidth - 66,y + 23,settings.npcpathfindinglegacy$getJumpTendency(),0,100);
@@ -97,7 +101,7 @@ public final class SubGuiNpcPathfinding extends SettingsPanel implements ITextfi
         if (synced < 0 || synced > 7) return;
         defaultMode = synced; defaultKnown = true; savingDefault = false; updateDefaultButton();
     }
-    private int controlsTop() { return guiTop + imageHeight - 61 - (mode == 1 ? 92 : mode == 2 ? 50 : mode == 4 || mode == 3 || mode >= 5 ? 23 : 0); }
+    private int controlsTop() { return guiTop + imageHeight - 61 - (mode == 1 ? 92 : mode == 2 ? 74 : mode == 4 || mode == 3 || mode >= 5 ? 23 : 0); }
     @Override public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTicks) {
         panel(graphics,"npcpathfindinglegacy.gui.title");
         int x = right(), y = guiTop + 40;
@@ -106,9 +110,10 @@ public final class SubGuiNpcPathfinding extends SettingsPanel implements ITextfi
             "npcpathfindinglegacy.gui.limit." + MODES[mode],"npcpathfindinglegacy.gui.traffic_hint","npcpathfindinglegacy.gui.default_hint");
         y = controlsTop() + 5;
         if (mode == 2) {
-            text(graphics,"npcpathfindinglegacy.gui.wall.preference",x,controlsTop(),TEXT);
+            text(graphics,"npcpathfindinglegacy.gui.allowSprint",x,controlsTop(),TEXT);
+            text(graphics,"npcpathfindinglegacy.gui.wall.preference",x,controlsTop() + 24,TEXT);
             graphics.drawString(font, font.plainSubstrByWidth(Component.translatable("npcpathfindinglegacy.gui.wall.preference."
-                + settings.npcpathfindinglegacy$getWallPreference()).getString(), detailWidth()), x, controlsTop() + 12, SELECTED, false);
+                + settings.npcpathfindinglegacy$getWallPreference()).getString(), detailWidth()), x, controlsTop() + 36, SELECTED, false);
         }
         if (mode == 1) {
             text(graphics,"npcpathfindinglegacy.gui.walkTendency",x,y,TEXT);
@@ -121,16 +126,17 @@ public final class SubGuiNpcPathfinding extends SettingsPanel implements ITextfi
         super.render(graphics,mouseX,mouseY,partialTicks);
         if (mode == 2) {
             long age = Util.getMillis() - preferenceTipAt;
-            if (age < 3000) {
-                float opacity = age < 2300 ? 1 : (3000 - age) / 700F;
+            if (age < 1200) {
+                float opacity = age < 700 ? 1 : (1200 - age) / 500F;
                 int alpha = Math.max(5, (int)(opacity * 255));
                 int tipWidth = Math.min(300, imageWidth - 24), tipX = guiLeft + imageWidth - 12 - tipWidth;
                 var lines = font.split(Component.translatable("npcpathfindinglegacy.gui.wall.preference." + settings.npcpathfindinglegacy$getWallPreference() + ".hint"), tipWidth - 12);
-                int top = Math.max(guiTop + 30, controlsTop() - lines.size() * 11 - 12);
+                int tipHeight = lines.size() * 11 + 9;
+                int top = Math.max(4, Math.min(controlsTop() + 72, height - tipHeight - 4));
                 graphics.pose().pushPose(); graphics.pose().translate(0, 0, 400);
                 com.mojang.blaze3d.systems.RenderSystem.enableBlend();
-                graphics.fill(tipX - 1, top - 1, tipX + tipWidth + 1, top + lines.size() * 11 + 9, alpha << 24 | 0xB29A45);
-                graphics.fill(tipX, top, tipX + tipWidth, top + lines.size() * 11 + 8, alpha << 24 | 0x171717);
+                graphics.fill(tipX - 1, top - 1, tipX + tipWidth + 1, top + tipHeight, alpha << 24 | 0xB29A45);
+                graphics.fill(tipX, top, tipX + tipWidth, top + tipHeight - 1, alpha << 24 | 0x171717);
                 int lineY = top + 4;
                 for (var line : lines) { graphics.drawString(font, line, tipX + 6, lineY, alpha << 24 | TEXT, false); lineY += 11; }
                 graphics.pose().popPose();

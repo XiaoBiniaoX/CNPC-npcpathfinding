@@ -38,6 +38,12 @@ final class SurfaceRouteSelfCheck {
             double expectedCost = Math.sqrt(13) * (up == SupportDirection.UP ? 1.2 : 1);
             require(Math.abs(route.cost() - expectedCost) < 1.0E-5, "Actual 3D smoothed cost: " + up + " " + route.cost());
         }
+        for (SupportDirection up : SupportDirection.values()) {
+            AABB body = SupportGeometry.box(new Point(1.001, 2.5, 3.5), up, .6, 1.8, 1.1);
+            AABB touching = body.move(up.x * 0.001, up.y * 0.001, up.z * 0.001);
+            require(CombatTactics.distance(body, touching) < 0.002,
+                "Melee gap uses final AABBs in every attachment frame: " + up);
+        }
         TerrainSnapshot room = fixture(SupportDirection.UP, p -> p.y() < 0 || p.x() < 0 || p.y() >= 7);
         GridPos floor = new GridPos(0,0,2), ceiling = new GridPos(3,6,2);
         PlannedRoute round = plan(room, floor, ceiling, 3);
@@ -64,9 +70,21 @@ final class SurfaceRouteSelfCheck {
         TerrainSnapshot voids = fixture(SupportDirection.EAST, p -> p.x() < 0 && (p.y() < 2 || p.y() > 5));
         PlannedRoute gap = plan(voids, new GridPos(0,0,2), new GridPos(0,7,2), 3);
         require(gap == null || !gap.reached(), "No unsupported flying across missing wall");
+        for (double[] size : new double[][]{{6.38,1.2,6.38},{5,1,2.4}})
+            for (SupportDirection from : SupportDirection.values()) for (SupportDirection to : SupportDirection.values()) {
+                if (from.dot(to) != 0) continue;
+                TerrainSnapshot rectangular = fixture(from, p -> (p.x()+.5-3)*from.x+(p.y()+.5-3)*from.y+(p.z()+.5-3)*from.z < 0
+                    || (p.x()+.5-3)*to.x+(p.y()+.5-3)*to.y+(p.z()+.5-3)*to.z < 0, size[0],size[1],size[2]);
+                double a = SupportGeometry.turnClearance(from,to,size[0],size[1],size[2]);
+                double b = SupportGeometry.turnClearance(to,from,size[0],size[1],size[2]);
+                Point entry = new Point(3+from.x*.001+to.x*(a+.001),3+from.y*.001+to.y*(a+.001),3+from.z*.001+to.z*(a+.001));
+                Point exit = new Point(3+to.x*.001+from.x*(b+.001),3+to.y*.001+from.y*(b+.001),3+to.z*.001+from.z*(b+.001));
+                require(rectangular.surfaces().turn(entry,from,exit,to) != null, "Wide rectangular inner corner: "+from+" -> "+to);
+                require(rectangular.surfaces().turn(exit,to,entry,from) != null, "Wide rectangular reverse corner: "+to+" -> "+from);
+            }
         Thread.currentThread().interrupt();
         require(plan(room, floor, ceiling, 3) == null, "Surface search cancellation"); Thread.interrupted();
-        System.out.println("Surface checks passed: six frames/rectangular dimensions, floor-wall-ceiling/reverse, four preferences, 3D costs, support/collision sweeps, gaps and cancellation");
+        System.out.println("Surface checks passed: six frames/rectangular dimensions, wide inner/reverse corners, floor-wall-ceiling/reverse, four preferences, 3D costs, support/collision sweeps, gaps and cancellation");
     }
     private static void checkSegments(TerrainSnapshot terrain, PlannedRoute route) {
         var world = terrain.surfaces();
@@ -87,6 +105,9 @@ final class SurfaceRouteSelfCheck {
     }
     private static GridPos cell(Point p) { return new GridPos((int)Math.floor(p.x()), (int)Math.floor(p.y()), (int)Math.floor(p.z())); }
     private static TerrainSnapshot fixture(SupportDirection up, Predicate<GridPos> solid) {
+        return fixture(up,solid,.6,1.8,1.1);
+    }
+    private static TerrainSnapshot fixture(SupportDirection up, Predicate<GridPos> solid, double width, double height, double depth) {
         byte[] flags = new byte[SIZE*SIZE*SIZE];
         Map<GridPos, SurfaceSnapshot.Cell> cells = new HashMap<>();
         for (int y=0;y<SIZE;y++) for(int z=0;z<SIZE;z++) for(int x=0;x<SIZE;x++) {
@@ -94,8 +115,8 @@ final class SurfaceRouteSelfCheck {
             flags[(y*SIZE+z)*SIZE+x] = (byte)(full ? SOLID : TerrainSnapshot.BODY);
             cells.put(p, new SurfaceSnapshot.Cell(full ? List.of(new AABB(p.x(),p.y(),p.z(),p.x()+1,p.y()+1,p.z()+1)) : List.of(), full?63:0));
         }
-        TerrainSnapshot terrain = new TerrainSnapshot(new GridPos(MIN,MIN,MIN), SIZE,SIZE,SIZE, false, flags,.6,1.8,1.1,null,null);
-        terrain.setSurfaces(new SurfaceSnapshot(cells,.6,1.8,1.1,up)); return terrain;
+        TerrainSnapshot terrain = new TerrainSnapshot(new GridPos(MIN,MIN,MIN), SIZE,SIZE,SIZE, false, flags,width,height,depth,null,null);
+        terrain.setSurfaces(new SurfaceSnapshot(cells,width,height,depth,up)); return terrain;
     }
     private static void require(boolean value, String message) { if(!value)throw new AssertionError(message); }
 }

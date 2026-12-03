@@ -26,15 +26,17 @@ final class GroundMovementController {
         Vec3 target = navigation.nextPosition();
         double dx = target.x - npc.getX(), dz = target.z - npc.getZ();
         double dy = target.y - npc.getBoundingBox().minY;
-        ladderMotion = new Vec3(Mth.clamp(dx * 0.4, -0.12, 0.12),
-            Mth.clamp(dy * 0.6, -0.12, 0.22), Mth.clamp(dz * 0.4, -0.12, 0.12));
+        boolean sprint = navigation.wallMode() && navigation.maySprint();
+        double horizontalLimit = sprint ? 0.15 : 0.12;
+        ladderMotion = new Vec3(Mth.clamp(dx * 0.4, -horizontalLimit, horizontalLimit),
+            Mth.clamp(dy * 0.6, -0.12, sprint ? 0.275 : 0.22), Mth.clamp(dz * 0.4, -horizontalLimit, horizontalLimit));
         applyLadder();
         return true;
     }
 
     void follow() {
         Vec3 target = navigation.nextPosition();
-        boolean sprint = navigation.maySprint() && (navigation.chaseEntity() != null || navigation.combatMode())
+        boolean sprint = navigation.maySprint() && (navigation.wallMode() || navigation.chaseEntity() != null || navigation.combatMode())
             && navigation.nextAction() == Action.WALK && !npc.horizontalCollision;
         npc.setSprinting(sprint);
         double speed = navigation.moveSpeed() * (sprint ? 1.15 : 1.0);
@@ -43,11 +45,13 @@ final class GroundMovementController {
 
     private void applyLadder() {
         navigation.haltMovement();
+        npc.setSprinting(navigation.wallMode() && navigation.maySprint() && ladderMotion.lengthSqr() > 1.0E-6);
         npc.setDeltaMovement(ladderMotion); npc.fallDistance = 0; npc.hasImpulse = true;
     }
 
     void applyPostAiMovement() {
-        if (!navigation.maySprint()) npc.setSprinting(false);
+        if (!(navigation.wallMode() && navigation.maySprint() && ladderMotion != null && ladderMotion.lengthSqr() > 1.0E-6)
+            && !navigation.maySprint()) npc.setSprinting(false);
         if (ladderMotion != null && navigation.getPath() != null && !navigation.getPath().isDone()) applyLadder();
     }
 }

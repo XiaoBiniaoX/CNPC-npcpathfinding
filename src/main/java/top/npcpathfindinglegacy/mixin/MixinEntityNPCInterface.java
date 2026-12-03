@@ -11,11 +11,13 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import top.npcpathfindinglegacy.NpcPathfindingConfig;
 import top.npcpathfindinglegacy.pathfinding.EnhancedPathNavigator;
 import top.npcpathfindinglegacy.pathfinding.IDataAIPathfinding;
 import top.npcpathfindinglegacy.pathfinding.INpcPathfindingEntity;
+import top.npcpathfindinglegacy.attachment.AttachmentState;
 
 @Mixin(value = EntityNPCInterface.class, remap = false)
 public abstract class MixinEntityNPCInterface extends PathfinderMob implements INpcPathfindingEntity {
@@ -33,6 +35,15 @@ public abstract class MixinEntityNPCInterface extends PathfinderMob implements I
 
     protected MixinEntityNPCInterface(EntityType<? extends PathfinderMob> type, Level level) {
         super(type, level);
+    }
+    @Inject(method = "reset", at = @At("HEAD"), remap = false)
+    private void npcpathfindinglegacy$clearPathOnReset(CallbackInfo ci) {
+        EntityNPCInterface npc = (EntityNPCInterface)(Object)this;
+        if (npc.level().isClientSide) return;
+        npcpathfindinglegacy$clearEnhancedState();
+        top.npcpathfindinglegacy.traffic.TrafficController.cancel(npc);
+        top.cnpcplus.ai.ReturnHomeState.end(npc);
+        AttachmentState.of(npc).detach();
     }
     @Inject(method = "setMoveType", at = @At("HEAD"), remap = false)
     private void npcpathfindinglegacy$addFormationFollow(CallbackInfo ci) {
@@ -58,6 +69,15 @@ public abstract class MixinEntityNPCInterface extends PathfinderMob implements I
             this.npcpathfindinglegacy$enhancedNavigation.stop();
         }
         this.npcpathfindinglegacy$refreshNavigationMode();
+    }
+
+    @ModifyArg(method = "updateTasks", at = @At(value = "INVOKE", target =
+        "Lnoppes/npcs/ai/target/NpcNearestAttackableTargetGoal;<init>(Lnoppes/npcs/entity/EntityNPCInterface;Ljava/lang/Class;IZZLjava/util/function/Predicate;)V", remap = false),
+        index = 2, remap = false)
+    private int npcpathfindinglegacy$refreshSurfaceTargetScan(int interval) {
+        EntityNPCInterface npc = (EntityNPCInterface)(Object)this;
+        return npc.ais instanceof IDataAIPathfinding data && data.npcpathfindinglegacy$getMode() == 2
+            ? Math.min(interval, 2) : interval;
     }
 
     // Entity.aiStep is m_8107_ in the reobfuscated game/CNPC jar.

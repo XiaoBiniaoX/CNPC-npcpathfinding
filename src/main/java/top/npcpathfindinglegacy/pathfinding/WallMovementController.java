@@ -7,7 +7,7 @@ import net.minecraft.world.phys.Vec3;
 import noppes.npcs.entity.EntityNPCInterface;
 import top.npcpathfindinglegacy.pathfinding.PlannedRoute.Action;
 
-/** Wall attachment and ledge exit; never launches parkour or enables sprinting. */
+/** Wall attachment and ledge exit; sprint only scales the selected movement action. */
 final class WallMovementController {
     private final EnhancedPathNavigator navigation;
     private final EntityNPCInterface npc;
@@ -22,10 +22,14 @@ final class WallMovementController {
     boolean directMovement() { return climbMotion != null; }
 
     void follow() {
-        reset(); npc.setSprinting(false);
+        reset();
         Vec3 target = navigation.nextPosition();
         if (navigation.nextAction() != Action.WALL) {
-            npc.getMoveControl().setWantedPosition(target.x, target.y, target.z, Math.min(1, navigation.moveSpeed()));
+            boolean sprint = navigation.maySprint();
+            npc.setSprinting(sprint);
+            double scale = sprint ? 1.15 : 1.0;
+            npc.getMoveControl().setWantedPosition(target.x, target.y, target.z,
+                Math.min(sprint ? 1.15 : 1.0, navigation.moveSpeed() * scale));
             return;
         }
         BlockPos feet = navigation.currentFeetPos();
@@ -49,19 +53,22 @@ final class WallMovementController {
         if (ledgeExit && npc.getBoundingBox().minY < target.y + 0.02) { x = 0; z = 0; }
         // The clearance target already positions the body beside the wall. Pushing inward
         // would keep wide bodies overlapping the platform and prevent downward entry.
-        climbMotion = new Vec3(x, y, z);
+        double sprintScale = navigation.maySprint() ? 1.3 : 1.0;
+        climbMotion = new Vec3(x * sprintScale, y * sprintScale, z * sprintScale);
         applyClimb();
     }
 
     private void applyClimb() {
-        navigation.haltMovement(); npc.setDeltaMovement(climbMotion);
+        navigation.haltMovement();
+        npc.setSprinting(navigation.maySprint() && climbMotion.lengthSqr() > 1.0E-6);
+        npc.setDeltaMovement(climbMotion);
         npc.fallDistance = 0; npc.hasImpulse = true;
     }
 
     void hold() { climbMotion = Vec3.ZERO; applyClimb(); }
 
     void applyPostAiMovement() {
-        npc.setSprinting(false);
+        npc.setSprinting(navigation.maySprint() && climbMotion != null && climbMotion.lengthSqr() > 1.0E-6);
         if (climbMotion != null) applyClimb();
     }
 }

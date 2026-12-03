@@ -2,6 +2,7 @@ package top.npcpathfindinglegacy.attachment;
 
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.world.phys.AABB;
 import top.npcpathfindinglegacy.pathfinding.GridPos;
 import top.npcpathfindinglegacy.pathfinding.TerrainSnapshot;
@@ -9,19 +10,25 @@ import top.npcpathfindinglegacy.pathfinding.TerrainSnapshot.Point;
 
 /** Frozen numeric collision shapes and sturdy faces; no world, entity or block state reaches a worker. */
 public final class SurfaceSnapshot {
+    private record Key(GridPos cell, SupportDirection up) {}
     public record Cell(List<AABB> boxes, int faces) { public Cell { boxes = List.copyOf(boxes); } }
     private final Map<GridPos, Cell> cells;
+    private final Map<Key, Point> points = new ConcurrentHashMap<>();
     public final double width, height, depth;
     public final SupportDirection startUp;
     public SurfaceSnapshot(Map<GridPos, Cell> cells, double width, double height, double depth, SupportDirection startUp) {
         this.cells = Map.copyOf(cells); this.width = width; this.height = height; this.depth = depth; this.startUp = startUp;
     }
     public Point point(TerrainSnapshot terrain, GridPos cell, SupportDirection up) {
-        if (up == SupportDirection.UP) {
-            Point p = terrain.point(cell);
-            return new Point(p.x(), p.y() + 0.001, p.z());
-        }
-        return new Point(cell.x() + 0.5 - up.x * 0.499, cell.y() + 0.5 - up.y * 0.499, cell.z() + 0.5 - up.z * 0.499);
+        return points.computeIfAbsent(new Key(cell, up), key -> {
+            Point base;
+            if (up == SupportDirection.UP) {
+                Point p = terrain.point(cell);
+                base = new Point(p.x(), p.y() + 0.001, p.z());
+            } else base = new Point(cell.x() + 0.5 - up.x * 0.499, cell.y() + 0.5 - up.y * 0.499,
+                cell.z() + 0.5 - up.z * 0.499);
+            return SupportGeometry.fitSurfacePoint(base, up, width, depth, point -> valid(point, up));
+        });
     }
     public AABB box(Point foot, SupportDirection up) { return SupportGeometry.box(foot, up, width, height, depth); }
     public boolean clear(AABB body) {
@@ -57,7 +64,7 @@ public final class SurfaceSnapshot {
     public static Point lerp(Point a, Point b, double t) {
         return new Point(a.x() + (b.x() - a.x()) * t, a.y() + (b.y() - a.y()) * t, a.z() + (b.z() - a.z()) * t);
     }
-    /** Two discrete support frames may hand over at a shared body center or a shared outer edge. */
+    /** Adjacent support frames hand over at a shared center, outer anchor or rectangular inner corner. */
     public Point[] turn(Point a, SupportDirection from, Point b, SupportDirection to) {
         if (from.dot(to) != 0) return null;
         double h = height / 2;
@@ -68,6 +75,13 @@ public final class SurfaceSnapshot {
         // At an outer edge both foot pads can touch the adjoining faces at the same anchor.
         correction -= h;
         entry = new Point(a.x() + to.x * correction, a.y() + to.y * correction, a.z() + to.z * correction);
-        return line(a, entry, from) && line(entry, b, to) ? new Point[]{entry, entry} : null;
+        if (line(a, entry, from) && line(entry, b, to)) return new Point[]{entry, entry};
+        double fromSpan = SupportGeometry.turnClearance(from, to, width, height, depth);
+        double toSpan = SupportGeometry.turnClearance(to, from, width, height, depth);
+        correction += fromSpan;
+        entry = new Point(a.x() + to.x * correction, a.y() + to.y * correction, a.z() + to.z * correction);
+        exit = new Point(entry.x() + from.x * toSpan - to.x * fromSpan,
+            entry.y() + from.y * toSpan - to.y * fromSpan, entry.z() + from.z * toSpan - to.z * fromSpan);
+        return line(a, entry, from) && line(exit, b, to) ? new Point[]{entry, exit} : null;
     }
 }

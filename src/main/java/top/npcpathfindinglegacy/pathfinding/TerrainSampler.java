@@ -16,6 +16,7 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 import noppes.npcs.entity.EntityNPCInterface;
 import top.npcpathfindinglegacy.NpcPathfindingConfig;
 import top.npcpathfindinglegacy.attachment.AttachmentState;
+import top.npcpathfindinglegacy.attachment.SupportGeometry;
 import top.npcpathfindinglegacy.attachment.SurfaceSnapshot;
 import top.npcpathfindinglegacy.attachment.SupportDirection;
 
@@ -163,7 +164,21 @@ final class TerrainSampler {
         if (entity == npc && ((IDataAIPathfinding)npc.ais).npcpathfindinglegacy$getMode() == 2) {
             AttachmentState state = AttachmentState.of(npc);
             SupportDirection up = state.up();
-            return BlockPos.containing(npc.getX() + up.x * 0.05, npc.getY() + up.y * 0.05, npc.getZ() + up.z * 0.05);
+            BlockPos cell = BlockPos.containing(npc.getX() + up.x * 0.05, npc.getY() + up.y * 0.05, npc.getZ() + up.z * 0.05);
+            if (state.attached()) {
+                if (surfaceValid(cell, up)) return cell;
+                BlockPos closest = null;
+                double distance = Double.MAX_VALUE;
+                for (int dx = -1; dx <= 1; dx++) for (int dy = -1; dy <= 1; dy++) for (int dz = -1; dz <= 1; dz++) {
+                    BlockPos candidate = cell.offset(dx, dy, dz);
+                    if (!surfaceValid(candidate, up)) continue;
+                    Vec3 target = surfaceFoot(candidate, up);
+                    double candidateDistance = target.distanceToSqr(npc.position());
+                    if (candidateDistance < distance) { closest = candidate; distance = candidateDistance; }
+                }
+                if (closest != null) return closest;
+            }
+            return cell;
         }
         double actualY = entity.getBoundingBox().minY;
         BlockPos pos = BlockPos.containing(entity.getX(), actualY + 0.05, entity.getZ());
@@ -252,6 +267,7 @@ final class TerrainSampler {
         if (!loaded(requested) || standable(requested, true)
             || wallMode && bodyClear(requested) && wallDirection(requested) != null) return requested;
         BlockPos best = null;
+        BlockPos origin = wallMode ? feetPosition() : requested;
         double score = Double.MAX_VALUE;
         for (int radius = 0; radius <= 2; radius++) {
             for (int dx = -radius; dx <= radius; dx++) {
@@ -262,7 +278,9 @@ final class TerrainSampler {
                         if (!standable(candidate, true) && !(wallMode && java.util.Arrays.stream(SupportDirection.values())
                             .anyMatch(up -> surfaceValid(candidate, up)))) continue;
                         double cost = candidate.distSqr(requested) + Math.abs(dy) * 0.35;
-                        if (cost < score) { score = cost; best = candidate; }
+                        // Wand points store the clicked block, so equally near faces favor the NPC's side.
+                        if (cost < score || wallMode && best != null && cost == score
+                            && candidate.distSqr(origin) < best.distSqr(origin)) { score = cost; best = candidate; }
                     }
                 }
             }
@@ -295,9 +313,18 @@ final class TerrainSampler {
     Builder begin(BlockPos start, BlockPos goal) { return new Builder(start, goal); }
 
     private boolean surfaceValid(BlockPos cell, SupportDirection up) {
-        Vec3 foot = up == SupportDirection.UP ? new Vec3(cell.getX() + 0.5, standY(cell) + 0.001, cell.getZ() + 0.5)
-            : new Vec3(cell.getX() + 0.5 - up.x * 0.499, cell.getY() + 0.5 - up.y * 0.499, cell.getZ() + 0.5 - up.z * 0.499);
-        return AttachmentState.of(npc).valid(foot, up);
+        return AttachmentState.of(npc).valid(surfaceFoot(cell, up), up);
+    }
+
+    private Vec3 surfaceFoot(BlockPos cell, SupportDirection up) {
+        Vec3 base = up == SupportDirection.UP ? nodePosition(cell).add(0, 0.001, 0)
+            : new Vec3(cell.getX() + 0.5 - up.x * 0.499, cell.getY() + 0.5 - up.y * 0.499,
+                cell.getZ() + 0.5 - up.z * 0.499);
+        AABB local = AttachmentState.of(npc).localBox();
+        var point = SupportGeometry.fitSurfacePoint(
+            new TerrainSnapshot.Point(base.x, base.y, base.z), up, local.getXsize(), local.getZsize(), candidate ->
+                AttachmentState.of(npc).valid(new Vec3(candidate.x(), candidate.y(), candidate.z()), up));
+        return new Vec3(point.x(), point.y(), point.z());
     }
 
     boolean climbLineClear(BlockPos from, BlockPos to, boolean ladder) {
