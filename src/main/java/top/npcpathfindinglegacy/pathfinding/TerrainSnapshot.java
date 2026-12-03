@@ -13,7 +13,7 @@ public final class TerrainSnapshot {
     public static final int WALL_WEST = 64;
     public static final int WALL_EAST = 128;
     static final int[][] HORIZONTAL = {{0, -1}, {0, 1}, {-1, 0}, {1, 0}};
-    private static final int[] WALL_FACES = {WALL_SOUTH, WALL_NORTH, WALL_EAST, WALL_WEST};
+    static final int[] WALL_FACES = {WALL_SOUTH, WALL_NORTH, WALL_EAST, WALL_WEST};
 
     private final GridPos minimum;
     private final int sizeX, sizeY, sizeZ;
@@ -26,6 +26,11 @@ public final class TerrainSnapshot {
         public static final NodeOffset ZERO = new NodeOffset(0, 0);
     }
     private final Map<GridPos, NodeOffset> nodeOffsets;
+    private final Map<GridPos, Point> wallPoints;
+    private top.npcpathfindinglegacy.attachment.SurfaceSnapshot surfaces;
+
+    public top.npcpathfindinglegacy.attachment.SurfaceSnapshot surfaces() { return surfaces; }
+    public void setSurfaces(top.npcpathfindinglegacy.attachment.SurfaceSnapshot surfaces) { this.surfaces = surfaces; }
 
     public TerrainSnapshot(GridPos minimum, int sizeX, int sizeY, int sizeZ,
                            int bodyHeight, int bodyRadius, boolean swimming, byte[] blocks) {
@@ -65,6 +70,14 @@ public final class TerrainSnapshot {
     public TerrainSnapshot(GridPos minimum, int sizeX, int sizeY, int sizeZ,
                            boolean swimming, byte[] blocks, double bodyWidthX, double actualBodyHeight,
                            double bodyWidthZ, byte[] sightBlocked, short[] supportHeights, Map<GridPos, NodeOffset> nodeOffsets) {
+        this(minimum, sizeX, sizeY, sizeZ, swimming, blocks, bodyWidthX, actualBodyHeight,
+            bodyWidthZ, sightBlocked, supportHeights, nodeOffsets, Map.of());
+    }
+
+    public TerrainSnapshot(GridPos minimum, int sizeX, int sizeY, int sizeZ,
+                           boolean swimming, byte[] blocks, double bodyWidthX, double actualBodyHeight,
+                           double bodyWidthZ, byte[] sightBlocked, short[] supportHeights,
+                           Map<GridPos, NodeOffset> nodeOffsets, Map<GridPos, Point> wallPoints) {
         if (sizeX <= 0 || sizeY <= 0 || sizeZ <= 0
             || (long) sizeX * sizeY * sizeZ != blocks.length) {
             throw new IllegalArgumentException("Invalid snapshot dimensions");
@@ -78,6 +91,7 @@ public final class TerrainSnapshot {
         this.bodyWidthZ = bodyWidthZ;
         this.actualBodyHeight = actualBodyHeight;
         this.nodeOffsets = Map.copyOf(nodeOffsets);
+        this.wallPoints = Map.copyOf(wallPoints);
         this.blocks = blocks.clone();
         if (sightBlocked != null && sightBlocked.length != blocks.length) throw new IllegalArgumentException("Invalid sight snapshot");
         this.sightBlocked = sightBlocked == null ? null : sightBlocked.clone();
@@ -232,6 +246,22 @@ public final class TerrainSnapshot {
             y = below.y() + supportHeights[index] / 1000.0;
         }
         return new Point(feet.x() + 0.5 + offset.x(), y, feet.z() + 0.5 + offset.z());
+    }
+
+    public Point point(GridPos feet, boolean attached) {
+        return attached ? wallPoints.getOrDefault(feet, point(feet)) : point(feet);
+    }
+
+    public Point eyePoint(GridPos feet, boolean attached, double eyeHeight) {
+        Point point = point(feet, attached);
+        int wall = attached ? wallDirection(feet) : -1;
+        if (wall < 0 && attached) wall = wallDirection(feet.below());
+        if (wall >= 0) {
+            int[] towardWall = HORIZONTAL[wall];
+            return new Point(point.x() - towardWall[0] * actualBodyHeight * 0.85, point.y(),
+                point.z() - towardWall[1] * actualBodyHeight * 0.85);
+        }
+        return new Point(point.x(), point.y() + eyeHeight, point.z());
     }
 
     /** Sweeps the body and attachment along a 3D shortcut, never across an unsupported void. */

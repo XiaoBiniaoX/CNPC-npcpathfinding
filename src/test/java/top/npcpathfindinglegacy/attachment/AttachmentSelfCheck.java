@@ -1,7 +1,9 @@
 package top.npcpathfindinglegacy.attachment;
 
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.entity.EntityDimensions;
 import org.joml.Vector3f;
+import top.cnpcplus.api.hitbox.NpcHitboxShape;
 
 /** Geometry checks for every attachment frame without starting a world. */
 public final class AttachmentSelfCheck {
@@ -24,6 +26,10 @@ public final class AttachmentSelfCheck {
             double expectedZ = up.z != 0 ? 4 : up.y != 0 ? 6 : 6;
             require(close(box.getXsize(), expectedX) && close(box.getYsize(), expectedY)
                 && close(box.getZsize(), expectedZ), "Collision box must rotate all three local dimensions " + up);
+            var dimensions = EntityDimensions.scalable(6, 4);
+            var shape = new NpcHitboxShape(dimensions, SupportGeometry.box(Vec3.ZERO, up, 2, 4, 6));
+            require(shape.makeBoundingBox(10, 20, 30).equals(box) && shape.dimensions() == dimensions,
+                "CNPCplus final shapes must preserve the foot anchor and base attack dimensions " + up);
         }
     }
 

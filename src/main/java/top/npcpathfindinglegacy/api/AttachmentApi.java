@@ -4,7 +4,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.world.entity.Pose;
 import noppes.npcs.entity.EntityNPCInterface;
 import org.joml.Quaternionf;
-import top.cnpcplus.data.NpcHitboxStore;
+import top.cnpcplus.api.hitbox.NpcHitboxApi;
 import top.npcpathfindinglegacy.attachment.AttachmentState;
 
 /** Stable, read-only queries for NPC surface attachment. */
@@ -32,9 +32,8 @@ public final class AttachmentApi {
     /** Effective collision dimensions before this mod rotates the model and world AABB. */
     public static LocalDimensions getLocalDimensions(EntityNPCInterface npc, Pose pose) {
         if (npc == null) return new LocalDimensions(0, 0, 0);
-        var dimensions = npc.getDimensions(pose);
-        var box = NpcHitboxStore.box(npc, dimensions.makeBoundingBox(0, 0, 0));
-        return new LocalDimensions(box.getXsize(), box.getYsize(), box.getZsize());
+        var size = NpcHitboxApi.getEffectiveHitboxSize(npc, pose);
+        return new LocalDimensions(size.x(), size.y(), size.z());
     }
 
     private static AttachmentState state(EntityNPCInterface npc) {

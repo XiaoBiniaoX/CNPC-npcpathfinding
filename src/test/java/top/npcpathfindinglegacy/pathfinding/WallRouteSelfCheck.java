@@ -76,6 +76,30 @@ final class WallRouteSelfCheck {
         CombatTactics indirect = new CombatTactics(threat, false, 0, 5, false, ranged.exactThreat(), 1.6, 1.6);
         require(plan(wall, 3, new GridPos(1, 2, 3), threat, indirect).reached(), "Indirect fire preserves the native visibility exception");
 
+        GridPos attachedNode = new GridPos(1, 2, 3);
+        TerrainSnapshot.Point attachedFoot = new TerrainSnapshot.Point(1.001, 2.9, 3.5);
+        TerrainSnapshot.Point attachedEyes = new TerrainSnapshot.Point(2.531, 2.9, 3.5);
+        TerrainSnapshot attachedTerrain = new TerrainSnapshot(new GridPos(0, 0, 0), wall.x, wall.y, wall.z,
+            false, wall.blocks, 0.6, 1.8, 0.6, null, null, java.util.Map.of(),
+            java.util.Map.of(attachedNode, attachedFoot));
+        require(attachedTerrain.point(attachedNode, true).equals(attachedFoot)
+            && attachedTerrain.eyePoint(attachedNode, true, 1.6).distance(attachedEyes) < 1.0E-6,
+            "Frozen wall combat geometry must use the same transformed foot and support-normal eye point as attachment");
+        CombatTactics attachedRange = new CombatTactics(threat, false, 0, 0.6, false,
+            new TerrainSnapshot.Point(0.5, 2.9, 3.5), new TerrainSnapshot.Point(0.5, 2.9, 3.5),
+            1.6, 1.6, 0);
+        PlannedRoute attachedEndpoint = new WallRoutePlanner(attachedTerrain, settings(3), Set.of(), attachedRange, 0)
+            .search(attachedNode, attachedNode, 0);
+        require(attachedEndpoint != null && attachedEndpoint.reached() && attachedEndpoint.steps().size() == 1,
+            "Wall route search must evaluate a combat endpoint using the attached foot point, not the upright grid center");
+        CombatTactics occludedWallAttack = new CombatTactics(threat, false, 0, 5, true,
+            new TerrainSnapshot.Point(0.5, 2.9, 3.5), new TerrainSnapshot.Point(0.5, 2.9, 3.5),
+            1.6, 1.6, 0);
+        require(!occludedWallAttack.accepts(attachedTerrain, attachedNode, true)
+            && occludedWallAttack.acceptsDistance(2.0, true)
+            && !occludedWallAttack.acceptsDistance(2.0, false),
+            "Wall endpoints must use exact support-normal sight and revalidate sight outside the native no-sight distance");
+
         Fixture cost = new Fixture(4, 9, 3); cost.floor();
         for (int y = 1; y <= 3; y++) cost.set(2, y, 1, SOLID);
         PlannedRoute raw = new PlannedRoute(List.of(new Step(base, Action.WALK),

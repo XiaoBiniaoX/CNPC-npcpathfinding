@@ -30,6 +30,10 @@ final class WallRoutePlanner {
     }
 
     PlannedRoute search(GridPos requestedStart, GridPos goal, int accuracy) {
+        if (terrain.surfaces() != null)
+            return new top.npcpathfindinglegacy.attachment.SurfacePlanner(terrain, settings, failures, combat, seed,
+                pos -> ground.movesFrom(pos).stream().map(move -> new Step(move.to(), move.action())).toList())
+                .search(requestedStart, goal, accuracy);
         GridPos start = requestedStart;
         if (!occupiable(start)) {
             start = null;
@@ -82,7 +86,7 @@ final class WallRoutePlanner {
             visited++;
             GridPos from = current.state.pos;
             if (remaining(from, goal, accuracy) < remaining(partial.state.pos, goal, accuracy)) partial = current;
-            if (reached(from, goal, accuracy)) {
+            if (reached(current, goal, accuracy)) {
                 if (!requireWall || (current.state.used & 4) != 0 || current == first)
                     return smooth(reconstruct(current, goal, true));
                 continue; // Reaching the task ends it: never climb afterwards just to gain preference.
@@ -166,8 +170,10 @@ final class WallRoutePlanner {
     }
 
     private boolean occupiable(GridPos pos) { return terrain.standable(pos, true) || terrain.wallSupported(pos); }
-    private boolean reached(GridPos pos, GridPos goal, int accuracy) {
-        return combat != null && combat.ranged() ? combat.accepts(terrain, pos) : pos.distanceSquared(goal) <= accuracy * accuracy;
+    private boolean reached(Node node, GridPos goal, int accuracy) {
+        GridPos pos = node.state.pos;
+        return combat != null && combat.ranged()
+            ? combat.accepts(terrain, pos, node.action == Action.WALL) : pos.distanceSquared(goal) <= accuracy * accuracy;
     }
     private double remaining(GridPos pos, GridPos goal, int accuracy) {
         return combat != null && combat.ranged() ? combat.heuristic(pos) : Math.max(0, Math.sqrt(pos.distanceSquared(goal)) - accuracy);

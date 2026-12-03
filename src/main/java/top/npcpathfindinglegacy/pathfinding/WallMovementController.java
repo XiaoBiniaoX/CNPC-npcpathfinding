@@ -83,8 +83,12 @@ final class WallMovementController {
     }
 
     void hold() {
+        if (AttachmentState.of(npc).attached()) {
+            reset();
+            AttachmentState.of(npc).setMotion(Vec3.ZERO);
+            return;
+        }
         climbMotion = Vec3.ZERO;
-        if (AttachmentState.of(npc).attached()) AttachmentState.of(npc).setMotion(Vec3.ZERO);
         applyClimb();
     }
 

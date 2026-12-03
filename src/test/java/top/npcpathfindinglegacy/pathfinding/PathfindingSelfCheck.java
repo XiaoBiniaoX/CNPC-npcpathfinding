@@ -14,12 +14,47 @@ public final class PathfindingSelfCheck {
     private static final RoutePlanner.Settings OPTIMAL = new RoutePlanner.Settings(3, 50, 50, 4, 8, 5000);
     private static final RoutePlanner.Settings COMBAT = new RoutePlanner.Settings(4, 50, 50, 4, 8, 5000);
 
-    public static void main(String[] args) {
+    public static void main(String[] args) throws java.io.IOException {
+        top.npcpathfindinglegacy.attachment.AttachmentMixinSelfCheck.run();
         top.npcpathfindinglegacy.attachment.AttachmentSelfCheck.run();
         top.npcpathfindinglegacy.traffic.TrafficSelfCheck.run();
         DefaultPathfindingSelfCheck.run();
         MajorUpdateSelfCheck.run();
         WallRouteSelfCheck.run();
+        SurfaceRouteSelfCheck.run();
+        double meleeRangeSquared = MeleeAttackReach.maximumDistanceSquared(1, 0.6, 0.7);
+        require(Math.abs(meleeRangeSquared - 2.14) < 1.0E-6
+            && Math.abs(MeleeAttackReach.maximumDistanceSquared(2, 0.6, 0.7) - 4.7) < 1.0E-6
+            && Math.abs(MeleeAttackReach.noSightDistanceSquared(0.6, 0.7) - 2.14) < 1.0E-6,
+            "Melee chase range and close-range no-sight threshold must match this CNPC version's float formula");
+        require(Math.abs(MeleeAttackReach.distanceSquared(1, 2, 3, 4, 6, 8) - 50) < 1.0E-9,
+            "Melee distance must use attacker coordinates and the target AABB bottom point");
+        require(!PathNavigationRules.done(true, true)
+            && PathNavigationRules.done(false, true)
+            && !PathNavigationRules.done(false, false),
+            "Path-wand goals must stay active during deferred routing until the requested navigation is cleared");
+        require(!PathNavigationRules.customCombatChase(false, true, false, false, false)
+            && !PathNavigationRules.customCombatChase(true, false, true, true, false)
+            && !PathNavigationRules.customCombatChase(true, false, true, false, true)
+            && PathNavigationRules.customCombatChase(true, true, false, false, false),
+            "Combat route holding must not override active tactics or the native no-tactic mode");
+        PlannedRoute microRoute = new PlannedRoute(java.util.List.of(
+            new PlannedRoute.Step(new GridPos(4, 1, 2), Action.WALK)), new GridPos(4, 1, 2), true, 0);
+        require(PathNavigationRules.usableSearchResult(microRoute)
+            && !PathNavigationRules.usableSearchResult(new PlannedRoute(microRoute.steps(), microRoute.target(), false, 0)),
+            "Only a reached single-node search result may represent a final micro-adjustment");
+        var waypoint = PathNavigationRules.waypointBlock(4.5, 1, 2.5);
+        require(waypoint.equals(new net.minecraft.core.BlockPos(4, 1, 2))
+            && MeleeAttackReach.distanceSquared(4.5, 1, 2.5, 4, 1, 2) < 3,
+            "CNPC integer path points must navigate to their block centers and satisfy its original success radius");
+        require(!PathNavigationRules.nodeReached(4.2, 1, 2.5, 4.5, 1, 2.5, 0.01, 0.1)
+            && PathNavigationRules.nodeReached(4.59, 1.09, 2.5, 4.5, 1, 2.5, 0.01, 0.1),
+            "Strict final following must not skip the centered path-wand waypoint");
+        require(PathNavigationRules.waitAfterKnockbackDetach(true, false, false)
+            && !PathNavigationRules.waitAfterKnockbackDetach(true, true, false)
+            && !PathNavigationRules.waitAfterKnockbackDetach(true, false, true)
+            && !PathNavigationRules.waitAfterKnockbackDetach(false, false, false),
+            "A knockback-detached NPC must defer route capture until landing, but not when supported or swimming");
         for (int tendency = 0; tendency <= 100; tendency++) {
             for (int rise = 0; rise <= 1; rise++) {
                 double velocity = JumpTrajectoryPlanner.parkourVelocity(tendency, rise);
@@ -47,6 +82,9 @@ public final class PathfindingSelfCheck {
         require(recovery.target(movedPlayer).equals(movedPlayer), "After returning, resume the latest chase target");
         Fixture ledge = new Fixture(8, 9, 1);
         ledge.floor();
+        PlannedRoute alreadyAtGoal = plan(ledge, LEGACY, new GridPos(2, 1, 0), new GridPos(2, 1, 0), Set.of());
+        require(alreadyAtGoal != null && alreadyAtGoal.reached() && alreadyAtGoal.steps().size() == 1,
+            "A successful start-equals-goal search must retain its single final micro-adjustment point");
         for (int x = 1; x < 8; x++) { ledge.set(x, 1, 0, SOLID); ledge.set(x, 2, 0, SOLID); }
         GridPos start = new GridPos(0, 1, 0), goal = new GridPos(4, 3, 0);
         PlannedRoute old = plan(ledge, LEGACY, start, goal, Set.of());
@@ -231,6 +269,17 @@ public final class PathfindingSelfCheck {
         combatArena.floor();
         GridPos shooter = new GridPos(1, 1, 5), enemy = new GridPos(11, 1, 5);
         CombatTactics ranged = new CombatTactics(enemy, false, 4, 6);
+        Fixture blockedMeleeArena = new Fixture(15, 7, 11);
+        blockedMeleeArena.floor();
+        blockedMeleeArena.set(9, 2, 5, 0);
+        double meleeNoSight = Math.sqrt(MeleeAttackReach.noSightDistanceSquared(0.6, 0.7));
+        CombatTactics meleeReach = new CombatTactics(new GridPos(10, 1, 5), false, 0,
+            Math.sqrt(MeleeAttackReach.maximumDistanceSquared(2, 0.6, 0.7)), true,
+            new TerrainSnapshot.Point(10.5, 1, 5.5), 1, 1, meleeNoSight);
+        TerrainSnapshot meleeTerrain = blockedMeleeArena.freeze();
+        require(meleeReach.accepts(meleeTerrain, new GridPos(9, 1, 5))
+            && !meleeReach.accepts(meleeTerrain, new GridPos(8, 1, 5)),
+            "Melee endpoints must bypass sight only inside CNPC's model-width threshold and honor configured reach outside it");
         PlannedRoute approach = new RoutePlanner(combatArena.freeze(), COMBAT, Set.of(), ranged).search(shooter, enemy, 0);
         require(approach != null && approach.reached(), "Ranged combat must find a firing position");
         GridPos firingPosition = approach.steps().get(approach.steps().size() - 1).position();

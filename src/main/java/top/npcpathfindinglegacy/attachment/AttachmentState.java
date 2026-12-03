@@ -3,12 +3,9 @@ package top.npcpathfindinglegacy.attachment;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.syncher.EntityDataAccessor;
-import net.minecraft.network.syncher.EntityDataSerializers;
-import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
-import net.minecraft.core.BlockPos;
 import noppes.npcs.entity.EntityNPCInterface;
 import top.npcpathfindinglegacy.NpcPathfindingConfig;
 import top.npcpathfindinglegacy.api.AttachmentApi;
@@ -16,17 +13,19 @@ import top.npcpathfindinglegacy.pathfinding.IDataAIPathfinding;
 
 /** Server-authoritative attachment state mirrored to clients for rendering. */
 public final class AttachmentState {
-    public static final EntityDataAccessor<Byte> FRAME =
-        SynchedEntityData.defineId(EntityNPCInterface.class, EntityDataSerializers.BYTE);
-
     private final EntityNPCInterface npc;
+    private final EntityDataAccessor<Byte> frame;
     private SupportDirection up = SupportDirection.UP;
     private SupportDirection previous = SupportDirection.UP;
     private boolean attached;
     private Vec3 wanted = Vec3.ZERO;
+    private Vec3 externalImpulse = Vec3.ZERO;
+    private boolean knockbackPending;
     private int changedAt;
 
-    public AttachmentState(EntityNPCInterface npc) { this.npc = npc; }
+    public AttachmentState(EntityNPCInterface npc, EntityDataAccessor<Byte> frame) {
+        this.npc = npc; this.frame = frame;
+    }
 
     public interface Host { AttachmentState npcpathfindinglegacy$attachment(); }
 
@@ -42,9 +41,19 @@ public final class AttachmentState {
 
     public SupportDirection up() { return up; }
     public boolean attached() { return attached; }
+    public boolean knockbackPending() { return knockbackPending; }
     public boolean sideways() { return attached && up != SupportDirection.UP; }
     public Vec3 motion() { return wanted; }
     public void setMotion(Vec3 motion) { wanted = motion; }
+
+    public boolean captureKnockback(Vec3 before, Vec3 after) {
+        if (!attached) return false;
+        Vec3 impulse = after.subtract(before);
+        if (impulse.lengthSqr() <= 1.0E-8) return false;
+        externalImpulse = externalImpulse.add(impulse);
+        knockbackPending = true;
+        return true;
+    }
 
     public AABB localBox() {
         var size = AttachmentApi.getLocalDimensions(npc, npc.getPose());
@@ -79,6 +88,19 @@ public final class AttachmentState {
         int samples = Math.max(1, (int)Math.ceil(from.distanceTo(to) * 10));
         for (int i = 0; i <= samples; i++) if (!valid(from.lerp(to, i / (double)samples), normal)) return false;
         return true;
+    }
+
+    public boolean canTurn(Vec3 from, SupportDirection old, Vec3 to, SupportDirection next) {
+        if (old.dot(next) != 0 || !valid(from, old) || !valid(to, next)) return false;
+        AABB local = localBox();
+        double h = local.getYsize() / 2;
+        Vec3 oldCenter = from.add(old.x * h, old.y * h, old.z * h);
+        Vec3 newCenter = to.add(next.x * h, next.y * h, next.z * h);
+        if (oldCenter.distanceTo(newCenter) <= 0.03 || from.distanceTo(to) <= 0.03) return true;
+        double fromSpan = SupportGeometry.turnClearance(old, next, local.getXsize(), local.getYsize(), local.getZsize());
+        double toSpan = SupportGeometry.turnClearance(next, old, local.getXsize(), local.getYsize(), local.getZsize());
+        return from.add(-next.x * fromSpan, -next.y * fromSpan, -next.z * fromSpan)
+            .distanceTo(to.add(-old.x * toSpan, -old.y * toSpan, -old.z * toSpan)) <= 0.03;
     }
 
     public boolean attach(SupportDirection normal, Vec3 foot) {
@@ -136,16 +158,21 @@ public final class AttachmentState {
 
     public void detach() {
         if (!attached && up == SupportDirection.UP) return;
+        boolean knockedBack = knockbackPending;
         AABB box = npc.getBoundingBox();
         set(SupportDirection.UP, false);
         var local = localBox();
         Vec3 center = box.getCenter();
         npc.setPos(center.x, center.y - local.getYsize() / 2, center.z);
         wanted = Vec3.ZERO;
+        externalImpulse = Vec3.ZERO;
+        knockbackPending = false;
+        if (knockedBack && npc.getNavigation() instanceof top.npcpathfindinglegacy.pathfinding.EnhancedPathNavigator navigation)
+            navigation.attachmentKnockbackDetached();
     }
 
     public void readTracked() {
-        int value = npc.getEntityData().get(FRAME);
+        int value = npc.getEntityData().get(frame);
         SupportDirection next = value > 0 && value <= 6 ? SupportDirection.values()[value - 1] : SupportDirection.UP;
         if (up == next && attached == (value != 0)) return;
         previous = up; changedAt = npc.tickCount; up = next; attached = value != 0;
@@ -185,10 +212,12 @@ public final class AttachmentState {
         if (!enabled(npc) || !contact(npc.position(), up)) { detach(); return false; }
         npc.setSprinting(sprinting()); npc.setJumping(false); npc.fallDistance = 0;
         var local = up.toLocal(wanted.x, wanted.y, wanted.z);
+        Vec3 impulse = externalImpulse;
+        externalImpulse = Vec3.ZERO;
         var world = up.toWorld(local.x(), Math.min(0, local.y()) - 0.08, local.z());
         Vec3 before = npc.position();
         npc.setOnGround(false);
-        npc.move(MoverType.SELF, new Vec3(world.x(), world.y(), world.z()));
+        npc.move(MoverType.SELF, new Vec3(world.x(), world.y(), world.z()).add(impulse));
         Vec3 moved = npc.position().subtract(before);
         npc.setDeltaMovement(moved.scale(0.91));
         npc.setOnGround(up == SupportDirection.UP && npc.verticalCollisionBelow);
@@ -198,6 +227,10 @@ public final class AttachmentState {
             npc.setYRot(yaw); npc.yBodyRot = yaw;
         }
         if (!contact(npc.position(), up)) detach();
+        else {
+            externalImpulse = impulse.scale(0.91);
+            if (externalImpulse.lengthSqr() < 1.0E-4) knockbackPending = false;
+        }
         return true;
     }
 
@@ -211,7 +244,7 @@ public final class AttachmentState {
         if (up == normal && this.attached == attached) return;
         previous = up; changedAt = npc.tickCount;
         up = normal; this.attached = attached;
-        npc.getEntityData().set(FRAME, (byte)(attached ? normal.ordinal() + 1 : 0));
+        npc.getEntityData().set(frame, (byte)(attached ? normal.ordinal() + 1 : 0));
         refresh();
     }
 
