@@ -22,8 +22,10 @@ public final class SurfaceSnapshot {
         this.width=width; this.height=height; this.depth=depth; this.startUp=startUp;
     }
     public Point point(TerrainSnapshot terrain,GridPos cell,SupportDirection up) {
-        if (up==SupportDirection.UP) { Point p=terrain.point(cell); return new Point(p.x(),p.y()+0.001,p.z()); }
-        return new Point(cell.x()+0.5-up.x*0.499,cell.y()+0.5-up.y*0.499,cell.z()+0.5-up.z*0.499);
+        Point p=terrain.point(cell);
+        Point base=up==SupportDirection.UP ? new Point(p.x(),p.y()+0.001,p.z())
+            : new Point(cell.x()+0.5-up.x*0.499,cell.y()+0.5-up.y*0.499,cell.z()+0.5-up.z*0.499);
+        return SupportGeometry.fitSurfacePoint(base,up,width,depth,foot->valid(foot,up));
     }
     public AxisAlignedBB box(Point foot,SupportDirection up) { return SupportGeometry.box(foot,up,width,height,depth); }
     public boolean clear(AxisAlignedBB body) {
@@ -61,6 +63,12 @@ public final class SurfaceSnapshot {
         if (line(a,entry,from) && line(exit,b,to)) return new Point[]{entry,exit};
         correction-=h;
         entry=new Point(a.x()+to.x*correction,a.y()+to.y*correction,a.z()+to.z*correction);
-        return line(a,entry,from) && line(entry,b,to)?new Point[]{entry,entry}:null;
+        if (line(a,entry,from) && line(entry,b,to)) return new Point[]{entry,entry};
+        double fromSpan=SupportGeometry.turnClearance(from,to,width,height,depth);
+        double toSpan=SupportGeometry.turnClearance(to,from,width,height,depth);
+        correction+=fromSpan;
+        entry=new Point(a.x()+to.x*correction,a.y()+to.y*correction,a.z()+to.z*correction);
+        exit=new Point(entry.x()+from.x*toSpan-to.x*fromSpan,entry.y()+from.y*toSpan-to.y*fromSpan,entry.z()+from.z*toSpan-to.z*fromSpan);
+        return line(a,entry,from) && line(exit,b,to)?new Point[]{entry,exit}:null;
     }
 }

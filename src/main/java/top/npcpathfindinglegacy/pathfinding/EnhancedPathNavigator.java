@@ -302,7 +302,7 @@ public final class EnhancedPathNavigator extends PathNavigateGround {
         if (calculation == null || !calculation.isDone()) return;
         try {
             PlannedRoute result = calculation.get();
-            if (result != null && result.steps().size() >= 2) {
+            if (result != null && !result.steps().isEmpty() && (result.reached() || result.steps().size() >= 2)) {
                 readyRoute = result; readyTactics = pendingTactics; readyTick = level.getTotalWorldTime();
                 readyFinalTarget = pendingFinalTarget; readyPrefetch = pendingPrefetch;
             } else { failedSearches++; retryTicks = Math.min(60, 6 + failedSearches * 4); }
@@ -375,20 +375,28 @@ public final class EnhancedPathNavigator extends PathNavigateGround {
         if (TacticsRuntime.holdsPosition(npc)) { clearPath(); holdWallPosition(); return; }
         tick++;
         if (retryTicks > 0) retryTicks--;
-        pollWork();
         reconcileReturnTarget();
+        Entity target=npc.getAttackTarget();
+        if (chaseEntity!=null && target!=null && target!=chaseEntity) {
+            chaseEntity=target;
+            cancelWork(); readyRoute=null; path=null; activeRoute=null;
+            readyTactics=null; activeTactics=null; readyFinalTarget=null; activeFinalTarget=null;
+            failedEdges.clear(); retryTicks=0; failedSearches=0;
+            haltMovement();
+        }
         if (requestedTarget == null) { holdWallPosition(); return; }
         if (chaseEntity != null) {
             if (chaseEntity.isDead || !chaseEntity.isEntityAlive()) { clearPath(); return; }
             requestedTarget = terrain.resolveTarget(predictTarget(chaseEntity), wallMode);
         }
+        if (waitingForLanding) {
+            if (!npc.onGround && !(wallMode && AttachmentState.of(npc).attached())) { haltMovement(); return; }
+            waitingForLanding=false; retryTicks=0;
+        }
+        pollWork();
         if ((combatMode() || wallMode) && holdFiringPosition()) return;
         if (hasArrived()) { finishNavigation(); return; }
         if (controlledMode() && legacyMovement.tick()) { trafficDirectMotion = true; return; }
-        if (waitingForLanding) {
-            if (!npc.onGround) { haltMovement(); return; }
-            waitingForLanding = false;
-        }
         if (parkourRecovery.returning() && arrivedAt(planningTarget(), 0.1)) finishReturn();
         if (recoveryTicks > 0) { applyRecovery(); trafficDirectMotion = true; return; }
         if (readyRoute != null) {
@@ -477,18 +485,32 @@ public final class EnhancedPathNavigator extends PathNavigateGround {
                     }
                 }
                 if (npc.getPositionVector().distanceTo(next) > 0.025) return;
+                if (path.getCurrentPathIndex()==activeRoute.steps().size()-1 && activeRoute.reached()
+                    && chaseEntity!=null && chaseEntity==npc.getAttackTarget()) {
+                    CombatTactics tactics=combatTactics();
+                    if (tactics!=null) {
+                        Vec3d offset=next.subtract(npc.getPositionVector());
+                        double distance=tactics.distanceFrom(npc.getEntityBoundingBox().offset(offset.x,offset.y,offset.z),
+                            new TerrainSnapshot.Point(next.x,next.y,next.z));
+                        if (distance<tactics.minimumRange() || distance>tactics.maximumRange()) updatePath();
+                        return;
+                    }
+                }
                 path.incrementPathIndex(); continue;
             }
             double dx = npc.posX - next.x, dz = npc.posZ - next.z;
             boolean returningToTakeoff = parkourRecovery.returning() && nextBlock(path).equals(planningTarget());
-            double radiusSquared = returningToTakeoff ? 0.01 : 0.09;
+            boolean finalCoordinate=controlledMode() && chaseEntity==null && activeRoute.reached()
+                && path.getCurrentPathIndex()==activeRoute.steps().size()-1;
+            double radiusSquared = returningToTakeoff || finalCoordinate ? 0.01 : 0.09;
             if (dx * dx + dz * dz > radiusSquared || Math.abs(npc.getEntityBoundingBox().minY - next.y) > 0.35) return;
             if (!wallMode && nextAction() == Action.PARKOUR && !npc.onGround) return;
             path.incrementPathIndex();
         }
         wallMovement.reset();
         if (activeRoute != null && activeRoute.reached()
-            && activeRoute.target().equals(grid(planningTarget()))) {
+            && activeRoute.target().equals(grid(planningTarget()))
+            && !(wallMode && chaseEntity!=null && chaseEntity==npc.getAttackTarget() && combatTactics()!=null)) {
             if (parkourRecovery.returning()) finishReturn();
             else finishNavigation();
         }
@@ -525,6 +547,22 @@ public final class EnhancedPathNavigator extends PathNavigateGround {
         updatePath();
     }
 
+    /** Invalidate pre-hit work without losing the destination or overwriting native velocity. */
+    public void onExternalKnockback() {
+        if (!serverThread()) return;
+        Entity target=npc.getAttackTarget();
+        if (target!=null && target.isEntityAlive() && !target.isDead && (chaseEntity!=null || requestedTarget==null)) chaseEntity=target;
+        if (chaseEntity!=null && chaseEntity.isEntityAlive() && !chaseEntity.isDead)
+            requestedTarget=terrain.resolveTarget(predictTarget(chaseEntity),wallMode);
+        cancelWork(); path=null; activeRoute=null; readyRoute=null;
+        pendingTactics=null; readyTactics=null; activeTactics=null;
+        readyFinalTarget=null; activeFinalTarget=null;
+        retryTicks=0; failedSearches=0; stuckTicks=0; recoveryTicks=0; failedEdges.clear();
+        parkourRecovery.reset(); legacyMovement.reset(); wallMovement.reset(); groundMovement.reset();
+        waitingForLanding=!npc.onGround && !(wallMode && (AttachmentState.of(npc).attached() || terrain.ladder(currentFeetPos())));
+        haltMovement();
+    }
+
     public boolean noPath() { return requestedTarget == null && (path == null || path.isFinished()); }
 
     private boolean hasArrived() {
@@ -539,8 +577,7 @@ public final class EnhancedPathNavigator extends PathNavigateGround {
     private boolean arrivedAt(BlockPos target, double radius) {
         if (wallMode && AttachmentState.of(npc).attached()) {
             AttachmentState state = AttachmentState.of(npc);
-            Vec3d point = state.up() == SupportDirection.UP ? terrain.nodePosition(target)
-                : new Vec3d(target.getX()+0.5-state.up().x*0.499,target.getY()+0.5-state.up().y*0.499,target.getZ()+0.5-state.up().z*0.499);
+            Vec3d point = terrain.surfaceFoot(target,state.up());
             return state.valid(npc.getPositionVector(),state.up()) && npc.getPositionVector().distanceTo(point) <= radius;
         }
         if (!npc.onGround && !npc.isInWater() && !(wallMode && terrain.bodyClear(currentFeetPos())
@@ -667,12 +704,12 @@ public final class EnhancedPathNavigator extends PathNavigateGround {
         if (wallMode && !parkourRecovery.returning() && chaseEntity != null && chaseEntity == npc.getAttackTarget() && npc.ais.onAttack == 0) {
             boolean ranged = npc.inventory.getProjectile() != null && (npc.stats.ranged.getMeleeRange() <= 0
                 || !npc.isInRange(chaseEntity, npc.stats.ranged.getMeleeRange()));
-            double range = ranged ? npc.stats.ranged.getRange() * 0.95
-                : Math.sqrt(npc.stats.melee.getRange() * npc.stats.melee.getRange() + chaseEntity.width) * 0.95;
-            return new CombatTactics(grid(terrain.feetPosition(chaseEntity)), false, 0, Math.max(0.1, range),
+            double range = ranged ? npc.stats.ranged.getRange() * 0.95 : npc.stats.melee.getRange();
+            return new CombatTactics(grid(terrain.feetPosition(chaseEntity)), false, 0, range,
                 !ranged || npc.stats.ranged.getFireType() != 2,
                 new TerrainSnapshot.Point(chaseEntity.posX, chaseEntity.getEntityBoundingBox().minY, chaseEntity.posZ),
-                AttachmentState.of(npc).localBox().maxY * 0.85, chaseEntity.getEyeHeight());
+                AttachmentState.of(npc).localBox().maxY * 0.85, chaseEntity.getEyeHeight(),
+                ranged ? null : chaseEntity.getEntityBoundingBox());
         }
         if (!combatMode() || parkourRecovery.returning() || TacticsRuntime.active(npc) || TacticsRuntime.noTactic(npc)) return null;
         Entity threat = npc.getAttackTarget();
@@ -700,7 +737,8 @@ public final class EnhancedPathNavigator extends PathNavigateGround {
         if (wallMode && !npc.onGround && !AttachmentState.of(npc).attached() && !terrain.ladder(currentFeetPos())) return false;
         CombatTactics tactics = combatTactics();
         if (tactics == null || !tactics.ranged()) return false;
-        double distance = Math.sqrt(npc.getDistanceSq(chaseEntity));
+        double distance = tactics.exactThreatBox()!=null ? CombatTactics.distance(npc.getEntityBoundingBox(),chaseEntity.getEntityBoundingBox())
+            : Math.sqrt(npc.getDistanceSq(chaseEntity));
         if (distance < tactics.minimumRange() || distance > tactics.maximumRange()
             || tactics.requiresSight() && !npc.getEntitySenses().canSee(chaseEntity)) return false;
         cancelWork(); readyRoute = null; path = null; activeRoute = null;

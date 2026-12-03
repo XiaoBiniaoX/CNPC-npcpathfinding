@@ -17,6 +17,7 @@ import top.npcpathfindinglegacy.NpcPathfindingConfig;
 import top.npcpathfindinglegacy.attachment.AttachmentState;
 import top.npcpathfindinglegacy.attachment.SupportDirection;
 import top.npcpathfindinglegacy.attachment.SurfaceSnapshot;
+import top.npcpathfindinglegacy.attachment.SupportGeometry;
 
 /** All world queries live here and must run on the logical server thread. */
 final class TerrainSampler {
@@ -150,7 +151,16 @@ final class TerrainSampler {
     BlockPos feetPosition(Entity entity) {
         if (entity == npc && ((IDataAIPathfinding)npc.ais).npcpathfindinglegacy$getMode() == 2 && AttachmentState.of(npc).attached()) {
             SupportDirection up = AttachmentState.of(npc).up();
-            return new BlockPos(npc.posX + up.x * 0.05,npc.posY + up.y * 0.05,npc.posZ + up.z * 0.05);
+            BlockPos cell=new BlockPos(npc.posX+up.x*0.05,npc.posY+up.y*0.05,npc.posZ+up.z*0.05);
+            if (surfaceValid(cell,up)) return cell;
+            BlockPos closest=cell; double distance=Double.MAX_VALUE;
+            for (int dx=-1;dx<=1;dx++) for (int dy=-1;dy<=1;dy++) for (int dz=-1;dz<=1;dz++) {
+                BlockPos candidate=cell.add(dx,dy,dz);
+                if (!surfaceValid(candidate,up)) continue;
+                double cost=surfaceFoot(candidate,up).squareDistanceTo(npc.getPositionVector());
+                if (cost<distance) { closest=candidate; distance=cost; }
+            }
+            return closest;
         }
         double actualY = entity.getEntityBoundingBox().minY;
         BlockPos pos = new BlockPos(entity.posX, actualY + 0.05, entity.posZ);
@@ -225,7 +235,7 @@ final class TerrainSampler {
         if (!loaded(requested) || standable(requested, true)
             || wallMode && bodyClear(requested) && wallDirection(requested) != null) return requested;
         BlockPos best = null;
-        double score = Double.MAX_VALUE;
+        double score = Double.MAX_VALUE, approach = Double.MAX_VALUE;
         for (int radius = 0; radius <= 2; radius++) {
             for (int dx = -radius; dx <= radius; dx++) {
                 for (int dz = -radius; dz <= radius; dz++) {
@@ -235,7 +245,10 @@ final class TerrainSampler {
                         if (!standable(candidate, true) && !(wallMode && java.util.Arrays.stream(SupportDirection.values())
                             .anyMatch(up -> surfaceValid(candidate,up)))) continue;
                         double cost = candidate.distanceSq(requested) + Math.abs(dy) * 0.35;
-                        if (cost < score) { score = cost; best = candidate; }
+                        double near=candidate.distanceSq(npc.posX,npc.posY,npc.posZ);
+                        if (cost < score || wallMode && cost == score && near < approach) {
+                            score = cost; approach = near; best = candidate;
+                        }
                     }
                 }
             }
@@ -271,9 +284,16 @@ final class TerrainSampler {
     Builder begin(BlockPos start, BlockPos goal) { return new Builder(start, goal); }
 
     private boolean surfaceValid(BlockPos cell,SupportDirection up) {
-        Vec3d foot = up == SupportDirection.UP ? new Vec3d(cell.getX()+0.5,standY(cell)+0.001,cell.getZ()+0.5)
+        return AttachmentState.of(npc).valid(surfaceFoot(cell,up),up);
+    }
+
+    Vec3d surfaceFoot(BlockPos cell,SupportDirection up) {
+        Vec3d base=up==SupportDirection.UP ? nodePosition(cell).addVector(0,0.001,0)
             : new Vec3d(cell.getX()+0.5-up.x*0.499,cell.getY()+0.5-up.y*0.499,cell.getZ()+0.5-up.z*0.499);
-        return AttachmentState.of(npc).valid(foot,up);
+        AxisAlignedBB local=AttachmentState.of(npc).localBox();
+        TerrainSnapshot.Point foot=SupportGeometry.fitSurfacePoint(new TerrainSnapshot.Point(base.x,base.y,base.z),up,
+            local.maxX-local.minX,local.maxZ-local.minZ,p->AttachmentState.of(npc).valid(new Vec3d(p.x(),p.y(),p.z()),up));
+        return new Vec3d(foot.x(),foot.y(),foot.z());
     }
 
     boolean climbLineClear(BlockPos from, BlockPos to, boolean ladder) {

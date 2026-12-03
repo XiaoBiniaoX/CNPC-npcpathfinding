@@ -5,6 +5,11 @@ import java.util.HashMap;
 import java.util.Map;
 /** Frozen block classifications. Unknown/unloaded cells are always blocked. */
 public final class TerrainSnapshot {
+    public net.minecraft.util.math.AxisAlignedBB bodyBox(GridPos position) {
+        Point p=point(position);
+        return new net.minecraft.util.math.AxisAlignedBB(p.x()-bodyWidth/2,p.y(),p.z()-bodyDepth/2,
+            p.x()+bodyWidth/2,p.y()+actualBodyHeight,p.z()+bodyDepth/2);
+    }
     public static final int BODY = 1;
     public static final int SUPPORT = 2;
     public static final int LADDER = 4;

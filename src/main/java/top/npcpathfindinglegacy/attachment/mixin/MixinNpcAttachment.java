@@ -28,6 +28,22 @@ public abstract class MixinNpcAttachment implements AttachmentState.Host {
     private void npcpathfindinglegacy$surfaceTravel(float strafe,float vertical,float forward,CallbackInfo ci) {
         if (npcpathfindinglegacy$attachment().travel()) ci.cancel();
     }
+    @Inject(method="reset",at=@At("HEAD"),remap=false)
+    private void npcpathfindinglegacy$resetSurface(CallbackInfo ci) {
+        npcpathfindinglegacy$attachment().detach();
+        ((top.npcpathfindinglegacy.pathfinding.INpcPathfindingEntity)this).npcpathfindinglegacy$clearEnhancedState();
+        EntityNPCInterface npc=(EntityNPCInterface)(Object)this;
+        top.npcpathfindinglegacy.traffic.TrafficController.cancel(npc);
+        bin.cnpcplus.ai.ReturnHomeState.end(npc);
+    }
+    @Inject(method="isInRange(Lnet/minecraft/entity/Entity;D)Z",at=@At("HEAD"),cancellable=true,remap=false)
+    private void npcpathfindinglegacy$surfaceRange(net.minecraft.entity.Entity target,double range,CallbackInfoReturnable<Boolean> cir) {
+        if (!npcpathfindinglegacy$attachment().sideways()) return;
+        AxisAlignedBB a=((EntityNPCInterface)(Object)this).getEntityBoundingBox(),b=target.getEntityBoundingBox();
+        cir.setReturnValue(target.posY>=0 && Math.max(0,Math.max(a.minX-b.maxX,b.minX-a.maxX))<=range
+            && Math.max(0,Math.max(a.minY-b.maxY,b.minY-a.maxY))<=range
+            && Math.max(0,Math.max(a.minZ-b.maxZ,b.minZ-a.maxZ))<=range);
+    }
     @Inject(method="shoot(DDDILnet/minecraft/item/ItemStack;Z)Lnoppes/npcs/entity/EntityProjectile;",at=@At("HEAD"),cancellable=true,remap=false)
     private void npcpathfindinglegacy$surfaceShot(double x,double y,double z,int accuracy,ItemStack item,boolean indirect,CallbackInfoReturnable<EntityProjectile> cir) {
         AttachmentState state=npcpathfindinglegacy$attachment(); if (!state.sideways()) return;

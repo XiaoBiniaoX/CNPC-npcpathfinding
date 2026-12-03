@@ -3,8 +3,8 @@
   "minVersion": "0.8",
   "compatibilityLevel": "JAVA_8",
   "package": "top.npcpathfindinglegacy.attachment.mixin",
-  "mixins": ["MixinNpcAttachment"],
-  "client": [],
+  "mixins": ["MixinNpcAttachment", "MixinMeleeAttackTarget"],
+  "client": ["client.MixinAttachmentNameTag"],
   "server": [],
   "injectors": {"defaultRequire": 1}
 }

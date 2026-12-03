@@ -22,6 +22,7 @@ public final class AttachmentState {
     private SupportDirection up=SupportDirection.UP,previous=SupportDirection.UP;
     private boolean attached;
     private Vec3d wanted=Vec3d.ZERO;
+    private Vec3d impulse=Vec3d.ZERO;
     private int changedAt;
     public AttachmentState(EntityNPCInterface npc) { this.npc=npc; }
     public static AttachmentState of(EntityNPCInterface npc) { return ((Host)npc).npcpathfindinglegacy$attachment(); }
@@ -68,8 +69,12 @@ public final class AttachmentState {
     public boolean canTurn(Vec3d from,SupportDirection old,Vec3d to,SupportDirection next) {
         if (old.dot(next)!=0 || !valid(from,old) || !valid(to,next)) return false;
         AxisAlignedBB local=localBox(); double h=SupportGeometry.turnRadius(old,next,local.maxX-local.minX,local.maxY-local.minY,local.maxZ-local.minZ);
-        return from.addVector(old.x*h,old.y*h,old.z*h).distanceTo(to.addVector(next.x*h,next.y*h,next.z*h))<=0.03
-            || from.distanceTo(to)<=0.03;
+        if (from.addVector(old.x*h,old.y*h,old.z*h).distanceTo(to.addVector(next.x*h,next.y*h,next.z*h))<=0.03
+            || from.distanceTo(to)<=0.03) return true;
+        double fromSpan=SupportGeometry.turnClearance(old,next,local.maxX-local.minX,local.maxY-local.minY,local.maxZ-local.minZ);
+        double toSpan=SupportGeometry.turnClearance(next,old,local.maxX-local.minX,local.maxY-local.minY,local.maxZ-local.minZ);
+        return from.addVector(-next.x*fromSpan,-next.y*fromSpan,-next.z*fromSpan)
+            .distanceTo(to.addVector(-old.x*toSpan,-old.y*toSpan,-old.z*toSpan))<=0.03;
     }
     public boolean attach(SupportDirection normal,Vec3d foot) {
         if (!enabled(npc) || !valid(foot,normal)) return false;
@@ -82,6 +87,7 @@ public final class AttachmentState {
         if (attached && (!enabled(npc) || !valid(npc.getPositionVector(),up))) detach();
         wanted=Vec3d.ZERO;
     }
+    public void addKnockback(Vec3d motion) { impulse=impulse.addVector(motion.x,motion.y,motion.z); }
     public void detach() {
         if (!attached && up==SupportDirection.UP) return;
         AxisAlignedBB box=npc.getEntityBoundingBox();
@@ -89,6 +95,10 @@ public final class AttachmentState {
         AxisAlignedBB local=localBox();
         npc.setPosition((box.minX+box.maxX)/2,(box.minY+box.maxY-local.maxY+local.minY)/2,(box.minZ+box.maxZ)/2);
         wanted=Vec3d.ZERO;
+        boolean displaced=impulse.lengthSquared()>0;
+        impulse=Vec3d.ZERO;
+        if (displaced && npc.getNavigator() instanceof EnhancedPathNavigator)
+            ((EnhancedPathNavigator)npc.getNavigator()).onExternalKnockback();
     }
     private void set(SupportDirection normal,boolean attached) {
         if (up==normal && this.attached==attached) return;
@@ -116,9 +126,12 @@ public final class AttachmentState {
         npc.setSprinting(sprinting()); npc.setJumping(false); npc.fallDistance=0;
         Point local=up.toLocal(wanted.x,wanted.y,wanted.z);
         Point world=up.toWorld(local.x(),Math.min(0,local.y())-0.08,local.z());
+        Vec3d external=impulse;
+        impulse=impulse.scale(0.5);
+        if (impulse.lengthSquared()<1.0E-5) impulse=Vec3d.ZERO;
         Vec3d before=npc.getPositionVector(); float step=npc.stepHeight;
         npc.stepHeight=0; npc.onGround=false;
-        npc.move(MoverType.SELF,world.x(),world.y(),world.z());
+        npc.move(MoverType.SELF,world.x()+external.x,world.y()+external.y,world.z()+external.z);
         npc.stepHeight=step;
         Vec3d moved=npc.getPositionVector().subtract(before);
         npc.motionX=moved.x*0.91; npc.motionY=moved.y*0.91; npc.motionZ=moved.z*0.91;
