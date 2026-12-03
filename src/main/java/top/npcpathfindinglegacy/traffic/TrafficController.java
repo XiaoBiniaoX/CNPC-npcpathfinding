@@ -98,6 +98,7 @@ public final class TrafficController {
     /** Shared gate for enhanced and native navigation. Waiting does not advance the path cursor. */
     public static boolean holdNavigation(EntityNPCInterface npc) {
         if (!server(npc) || !enabled(npc)) return false;
+        if (top.npcpathfindinglegacy.attachment.AttachmentState.of(npc).sideways()) { cancel(npc); return false; }
         WorldTraffic world = WORLDS.computeIfAbsent((WorldServer)npc.world,key -> new WorldTraffic());
         Motion motion = world.motions.computeIfAbsent(npc.getUniqueID(),key -> new Motion());
         long now = npc.world.getTotalWorldTime(); motion.touched = now;
@@ -159,6 +160,7 @@ public final class TrafficController {
     /** Runs after route/goal updates and before the move helper consumes this tick's command. */
     public static void tick(EntityNPCInterface npc) {
         if (!server(npc)) return;
+        if (top.npcpathfindinglegacy.attachment.AttachmentState.of(npc).sideways()) { cancel(npc); return; }
         if (TacticsRuntime.holdsPosition(npc)) {
             npc.getNavigator().clearPath(); cancel(npc);
             npc.getMoveHelper().setMoveTo(npc.posX,npc.posY,npc.posZ,0);
@@ -242,6 +244,8 @@ public final class TrafficController {
             }
         }
         motion.stopped = replan || waiting || velocity.length() < 0.005 && preferred.length() > 0.005;
+        if (npc.getNavigator() instanceof EnhancedPathNavigator && ((EnhancedPathNavigator)npc.getNavigator()).surfaceControlled())
+            top.npcpathfindinglegacy.attachment.AttachmentState.of(npc).setMotion(new Vec3d(velocity.x,delta.y,velocity.z));
         if (motion.stopped) {
             control.setMoveTo(npc.posX,npc.posY,npc.posZ,0);
             npc.setSprinting(false);

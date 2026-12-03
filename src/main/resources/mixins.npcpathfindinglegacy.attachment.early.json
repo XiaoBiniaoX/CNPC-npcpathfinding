@@ -1,0 +1,10 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "compatibilityLevel": "JAVA_8",
+  "package": "top.npcpathfindinglegacy.attachment.mixin",
+  "mixins": ["MixinEntityAttachment", "MixinLivingAttachment", "MixinMobAttachment"],
+  "client": ["client.MixinAttachmentRenderer"],
+  "server": [],
+  "injectors": {"defaultRequire": 1}
+}

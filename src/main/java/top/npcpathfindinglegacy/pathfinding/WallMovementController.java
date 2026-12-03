@@ -7,7 +7,7 @@ import net.minecraft.util.math.Vec3d;
 import noppes.npcs.entity.EntityNPCInterface;
 import top.npcpathfindinglegacy.pathfinding.PlannedRoute.Action;
 
-/** Wall attachment and ledge exit; never launches parkour or enables sprinting. */
+/** Wall attachment and ledge exit; sprint only scales the selected movement action. */
 final class WallMovementController {
     private final EnhancedPathNavigator navigation;
     private final EntityNPCInterface npc;
@@ -22,10 +22,13 @@ final class WallMovementController {
     boolean directMotion() { return climbMotion != null; }
 
     void follow() {
-        reset(); npc.setSprinting(false);
+        reset();
         Vec3d target = navigation.nextPosition();
         if (navigation.nextAction() != Action.WALL) {
-            npc.getMoveHelper().setMoveTo(target.x, target.y, target.z, Math.min(1, navigation.moveSpeed()));
+            boolean sprint = navigation.maySprint();
+            npc.setSprinting(sprint);
+            npc.getMoveHelper().setMoveTo(target.x, target.y, target.z,
+                Math.min(sprint ? 1.15 : 1,navigation.moveSpeed() * (sprint ? 1.15 : 1)));
             return;
         }
         BlockPos feet = navigation.currentFeetPos();
@@ -50,19 +53,22 @@ final class WallMovementController {
         if (ledgeExit && npc.getEntityBoundingBox().minY < target.y + 0.02) { x = 0; z = 0; }
         // The clearance target already positions the body beside the wall. Pushing inward
         // would keep wide bodies overlapping the platform and prevent downward entry.
-        climbMotion = new Vec3d(x, y, z);
+        double scale = navigation.maySprint() ? 1.3 : 1;
+        climbMotion = new Vec3d(x * scale, y * scale, z * scale);
         applyClimb();
     }
 
     private void applyClimb() {
-        navigation.haltMovement(); top.npcpathfindinglegacy.compat.LegacyMath.motion(npc,climbMotion);
+        navigation.haltMovement();
+        npc.setSprinting(navigation.maySprint() && climbMotion.lengthSquared() > 1.0E-6);
+        top.npcpathfindinglegacy.compat.LegacyMath.motion(npc,climbMotion);
         npc.fallDistance = 0; npc.velocityChanged = true;
     }
 
     void hold() { climbMotion = Vec3d.ZERO; applyClimb(); }
 
     void applyPostAiMovement() {
-        npc.setSprinting(false);
+        npc.setSprinting(navigation.maySprint() && climbMotion != null && climbMotion.lengthSquared() > 1.0E-6);
         if (climbMotion != null) applyClimb();
     }
 }

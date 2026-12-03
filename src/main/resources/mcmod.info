@@ -7,6 +7,6 @@
     "mcversion": "1.12.2",
     "authorList": ["XiaoBiniaoX (original)", "阿介的炒面 (1.12.2 port)"],
     "credits": "Original npcpathfinding 1.20.1 mod and behavior by XiaoBiniaoX; Forge 1.12.2 compatibility port by 阿介的炒面.",
-    "dependencies": ["customnpcs", "cnpcplus@[4.1.0,)", "mixinbooter"]
+    "dependencies": ["customnpcs", "cnpcplus@[4.2.0,)", "mixinbooter"]
   }
 ]

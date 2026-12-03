@@ -40,7 +40,9 @@ public final class SubGuiNpcPathfinding extends SettingsPanel implements ITextfi
             Client.sendData(EnumPacketServer.MainmenuAIGet);
         }
         int y = controlsTop();
-        if (mode == 2) addSlider(new GuiNpcSlider(this, 7, right(), y + 24, detailWidth(), 22,
+        if (mode == 2) {
+            button(5,guiLeft + xSize - 76,y,58,settings.npcpathfindinglegacy$getAllowSprint() ? "gui.yes" : "gui.no",false);
+            addSlider(new GuiNpcSlider(this, 7, right(), y + 48, detailWidth(), 22,
             (settings.npcpathfindinglegacy$getWallPreference() - 1) / 3F) {
             @Override public void drawButton(Minecraft minecraft, int mouseX, int mouseY, float partialTicks) {
                 if (!visible) return;
@@ -64,6 +66,7 @@ public final class SubGuiNpcPathfinding extends SettingsPanel implements ITextfi
                 preferenceHovered = hover;
             }
         });
+        }
         if (mode == 1) {
             number(1,guiLeft + xSize - 66,y,settings.npcpathfindinglegacy$getWalkTendency(),0,100);
             number(2,guiLeft + xSize - 66,y + 23,settings.npcpathfindinglegacy$getJumpTendency(),0,100);
@@ -96,18 +99,19 @@ public final class SubGuiNpcPathfinding extends SettingsPanel implements ITextfi
         if (synced < 0 || synced > 7) return;
         defaultMode = synced; defaultKnown = true; savingDefault = false; updateDefaultButton();
     }
-    private int controlsTop() { return guiTop + ySize - 61 - (mode == 1 ? 92 : mode == 2 ? 50 : mode == 4 || mode == 3 || mode >= 5 ? 23 : 0); }
+    private int controlsTop() { return guiTop + ySize - 61 - (mode == 1 ? 92 : mode == 2 ? 74 : mode == 4 || mode == 3 || mode >= 5 ? 23 : 0); }
     @Override public void drawScreen(int mouseX, int mouseY, float partialTicks) {
         panel("npcpathfindinglegacy.gui.title");
         int x = right(), y = guiTop + 40;
         text("npcpathfindinglegacy.gui.mode." + MODES[mode],x,y,SELECTED);
         description(y + 19,controlsTop() - 6,"npcpathfindinglegacy.gui.scene." + MODES[mode],
-            "npcpathfindinglegacy.gui.limit." + MODES[mode],"npcpathfindinglegacy.gui.default_hint");
+            "npcpathfindinglegacy.gui.limit." + MODES[mode],"npcpathfindinglegacy.gui.traffic_hint","npcpathfindinglegacy.gui.default_hint");
         y = controlsTop() + 5;
         if (mode == 2) {
-            text("npcpathfindinglegacy.gui.wall.preference",x,controlsTop(),TEXT);
+            text("npcpathfindinglegacy.gui.allowSprint",x,controlsTop(),TEXT);
+            text("npcpathfindinglegacy.gui.wall.preference",x,controlsTop() + 24,TEXT);
             fontRenderer.drawString(fontRenderer.trimStringToWidth(I18n.format("npcpathfindinglegacy.gui.wall.preference."
-                + settings.npcpathfindinglegacy$getWallPreference()),detailWidth()),x,controlsTop() + 12,SELECTED);
+                + settings.npcpathfindinglegacy$getWallPreference()),detailWidth()),x,controlsTop() + 36,SELECTED);
         }
         if (mode == 1) {
             text("npcpathfindinglegacy.gui.walkTendency",x,y,TEXT);
@@ -120,17 +124,18 @@ public final class SubGuiNpcPathfinding extends SettingsPanel implements ITextfi
         super.drawScreen(mouseX,mouseY,partialTicks);
         if (mode == 2) {
             long age = Minecraft.getSystemTime() - preferenceTipAt;
-            if (age < 3000) {
-                float opacity = age < 2300 ? 1 : (3000 - age) / 700F;
+            if (age < 1200) {
+                float opacity = age < 700 ? 1 : (1200 - age) / 500F;
                 int alpha = Math.max(5,(int)(opacity * 255));
                 int tipWidth = Math.min(300,xSize - 24), tipX = guiLeft + xSize - 12 - tipWidth;
                 java.util.List<String> lines = fontRenderer.listFormattedStringToWidth(I18n.format(
                     "npcpathfindinglegacy.gui.wall.preference." + settings.npcpathfindinglegacy$getWallPreference() + ".hint"),tipWidth - 12);
-                int top = Math.max(guiTop + 30,controlsTop() - lines.size() * 11 - 12);
+                int tipHeight = lines.size() * 11 + 9;
+                int top = Math.max(4,Math.min(controlsTop() + 72,height - tipHeight - 4));
                 GlStateManager.pushMatrix(); GlStateManager.translate(0,0,400);
+                GlStateManager.enableBlend();
                 drawRect(tipX - 1,top - 1,tipX + tipWidth + 1,top + lines.size() * 11 + 9,alpha << 24 | 0xB29A45);
                 drawRect(tipX,top,tipX + tipWidth,top + lines.size() * 11 + 8,alpha << 24 | 0x171717);
-                GlStateManager.enableBlend();
                 int lineY = top + 4;
                 for (String line : lines) { fontRenderer.drawString(line,tipX + 6,lineY,alpha << 24 | TEXT,false); lineY += 11; }
                 GlStateManager.popMatrix(); GlStateManager.disableBlend();

@@ -49,6 +49,9 @@ final class WallRoutePlanner {
     }
 
     PlannedRoute search(GridPos requestedStart, GridPos goal, int accuracy) {
+        if (terrain.surfaces()!=null) return new top.npcpathfindinglegacy.attachment.SurfacePlanner(terrain,settings,failures,combat,seed,
+            pos -> ground.movesFrom(pos).stream().map(move -> new Step(move.to(),move.action()))
+                .collect(java.util.stream.Collectors.toList())).search(requestedStart,goal,accuracy);
         GridPos start = requestedStart;
         if (!occupiable(start)) {
             start = null;

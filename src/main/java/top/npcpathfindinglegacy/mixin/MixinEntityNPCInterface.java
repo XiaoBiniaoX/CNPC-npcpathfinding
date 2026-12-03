@@ -63,6 +63,7 @@ public abstract class MixinEntityNPCInterface extends EntityCreature implements 
     // Entity.aiStep is func_70636_d in the reobfuscated game/CNPC jar.
     @Inject(method = "func_70636_d", at = @At("HEAD"), remap = false)
     private void npcpathfindinglegacy$beforeNpcTick(CallbackInfo ci) {
+        top.npcpathfindinglegacy.attachment.AttachmentState.of((EntityNPCInterface)(Object)this).beforeTick();
         if (npcpathfindinglegacy$refreshAiRequested && !world.isRemote) {
             npcpathfindinglegacy$refreshAiRequested = false;
             updateTasks();

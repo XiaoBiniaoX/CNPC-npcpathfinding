@@ -26,8 +26,10 @@ final class GroundMovementController {
         Vec3d target = navigation.nextPosition();
         double dx = target.x - npc.posX, dz = target.z - npc.posZ;
         double dy = target.y - npc.getEntityBoundingBox().minY;
-        ladderMotion = new Vec3d(MathHelper.clamp(dx * 0.4, -0.12, 0.12),
-            MathHelper.clamp(dy * 0.6, -0.12, 0.22), MathHelper.clamp(dz * 0.4, -0.12, 0.12));
+        boolean sprint = navigation.wallMode() && navigation.maySprint();
+        double horizontalLimit = sprint ? 0.15 : 0.12;
+        ladderMotion = new Vec3d(MathHelper.clamp(dx * 0.4, -horizontalLimit, horizontalLimit),
+            MathHelper.clamp(dy * 0.6, -0.12, sprint ? 0.275 : 0.22), MathHelper.clamp(dz * 0.4, -horizontalLimit, horizontalLimit));
         applyLadder();
         return true;
     }
@@ -41,7 +43,7 @@ final class GroundMovementController {
 
     void follow() {
         Vec3d target = navigation.nextPosition();
-        boolean sprint = navigation.maySprint() && (navigation.chaseEntity() != null || navigation.combatMode())
+        boolean sprint = navigation.maySprint() && (navigation.wallMode() || navigation.chaseEntity() != null || navigation.combatMode())
             && navigation.nextAction() == Action.WALK && !npc.collidedHorizontally;
         npc.setSprinting(sprint);
         double speed = navigation.moveSpeed() * (sprint ? 1.15 : 1.0);
@@ -50,6 +52,7 @@ final class GroundMovementController {
 
     private void applyLadder() {
         navigation.haltMovement();
+        npc.setSprinting(navigation.wallMode() && navigation.maySprint() && ladderMotion.lengthSquared() > 1.0E-6);
         top.npcpathfindinglegacy.compat.LegacyMath.motion(npc,ladderMotion); npc.fallDistance = 0; npc.velocityChanged = true;
     }
 

@@ -11,7 +11,7 @@ import org.apache.logging.log4j.Logger;
     name = NpcPathfindingLegacy.NAME,
     version = NpcPathfindingLegacy.VERSION,
     acceptableRemoteVersions = "[2.0.8,)",
-    dependencies = "required-after:customnpcs;required-after:cnpcplus@[4.1.0,);required-after:mixinbooter"
+    dependencies = "required-after:customnpcs;required-after:cnpcplus@[4.2.0,);required-after:mixinbooter"
 )
 public final class NpcPathfindingLegacy {
     public static final String MOD_ID = "npcpathfindinglegacy";
@@ -21,6 +21,7 @@ public final class NpcPathfindingLegacy {
 
     @Mod.EventHandler
     public void preInit(FMLPreInitializationEvent event) {
+        top.npcpathfindinglegacy.attachment.AttachmentApiIntegration.register();
         // Tick and world events use the Forge bus; stopping is forwarded by FML below.
         net.minecraftforge.common.MinecraftForge.EVENT_BUS.register(top.npcpathfindinglegacy.tactics.flow.FlowFieldService.class);
         net.minecraftforge.common.MinecraftForge.EVENT_BUS.register(top.npcpathfindinglegacy.traffic.TrafficController.class);

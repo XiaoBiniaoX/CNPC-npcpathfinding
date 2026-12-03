@@ -18,6 +18,7 @@ public final class PathfindingSelfCheck {
         DefaultPathfindingSelfCheck.run();
         MajorUpdateSelfCheck.run();
         WallRouteSelfCheck.run();
+        SurfaceRouteSelfCheck.run();
         top.npcpathfindinglegacy.traffic.TrafficSelfCheck.run();
         for (int tendency = 0; tendency <= 100; tendency++) {
             for (int rise = 0; rise <= 1; rise++) {

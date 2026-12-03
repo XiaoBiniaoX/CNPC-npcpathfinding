@@ -12,7 +12,7 @@ import zone.rong.mixinbooter.IEarlyMixinLoader;
 @IFMLLoadingPlugin.SortingIndex(1001)
 public final class NpcPathfindingEarlyMixinLoader implements IFMLLoadingPlugin, IEarlyMixinLoader {
     @Override public List<String> getMixinConfigs() {
-        return Collections.singletonList("mixins.npcpathfindinglegacy.early.json");
+        return java.util.Arrays.asList("mixins.npcpathfindinglegacy.early.json","mixins.npcpathfindinglegacy.attachment.early.json");
     }
     @Override public String[] getASMTransformerClass() { return new String[0]; }
     @Override public String getModContainerClass() { return null; }

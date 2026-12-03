@@ -21,12 +21,18 @@ public double cost() { return cost; }
     public static final class Step {
 private final GridPos position;
 private final Action action;
+private final top.npcpathfindinglegacy.attachment.SupportDirection support;
+private final TerrainSnapshot.Point foot;
 public Step(GridPos position, Action action) {
-this.position=position;this.action=action;}
+this(position,action,null,null);}
+public Step(GridPos position, Action action,top.npcpathfindinglegacy.attachment.SupportDirection support,TerrainSnapshot.Point foot) {
+this.position=position;this.action=action;this.support=support;this.foot=foot;}
 public GridPos position() { return position; }
 public Action action() { return action; }
-@Override public int hashCode() { return java.util.Objects.hash(position,action); }
-@Override public boolean equals(Object value) { if (this==value) return true; if (!(value instanceof Step)) return false; Step other=(Step)value; return java.util.Objects.equals(position,other.position) && java.util.Objects.equals(action,other.action); }
+public top.npcpathfindinglegacy.attachment.SupportDirection support() { return support; }
+public TerrainSnapshot.Point foot() { return foot; }
+@Override public int hashCode() { return java.util.Objects.hash(position,action,support,foot); }
+@Override public boolean equals(Object value) { if (this==value) return true; if (!(value instanceof Step)) return false; Step other=(Step)value; return java.util.Objects.equals(position,other.position) && action==other.action && support==other.support && java.util.Objects.equals(foot,other.foot); }
 }
     public static final class Edge {
 private final GridPos from;

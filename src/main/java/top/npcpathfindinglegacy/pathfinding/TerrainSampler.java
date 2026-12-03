@@ -14,6 +14,9 @@ import top.npcpathfindinglegacy.compat.LegacyCollision;
 import top.npcpathfindinglegacy.compat.LegacyCollision.Shape;
 import noppes.npcs.entity.EntityNPCInterface;
 import top.npcpathfindinglegacy.NpcPathfindingConfig;
+import top.npcpathfindinglegacy.attachment.AttachmentState;
+import top.npcpathfindinglegacy.attachment.SupportDirection;
+import top.npcpathfindinglegacy.attachment.SurfaceSnapshot;
 
 /** All world queries live here and must run on the logical server thread. */
 final class TerrainSampler {
@@ -21,6 +24,11 @@ final class TerrainSampler {
     private final World level;
 
     TerrainSampler(EntityNPCInterface npc, World level) { this.npc = npc; this.level = level; }
+
+    private AxisAlignedBB planningBody() {
+        return ((IDataAIPathfinding)npc.ais).npcpathfindinglegacy$getMode() == 2
+            ? AttachmentState.of(npc).localBox() : npc.getEntityBoundingBox();
+    }
 
     boolean loaded(BlockPos pos) {
         return pos != null && pos.getY() >= 0
@@ -69,7 +77,7 @@ final class TerrainSampler {
 
     boolean bodyClear(BlockPos feet) {
         double floor=GroundSurface.bodyY(level,feet);
-        AxisAlignedBB body = npc.getEntityBoundingBox();
+        AxisAlignedBB body = planningBody();
         TerrainSnapshot.LadderOffset offset = nodeOffset(feet);
         double halfX = (body.maxX - body.minX) / 2, halfZ = (body.maxZ - body.minZ) / 2;
         for (int y = feet.getY(); y <= (int)Math.floor(floor + body.maxY - body.minY - 1.0E-6); y++) {
@@ -101,7 +109,7 @@ final class TerrainSampler {
         boolean ladder = (classify(rung) & TerrainSnapshot.LADDER) != 0;
         boolean wallMode = ((IDataAIPathfinding) npc.ais).npcpathfindinglegacy$getMode() == 2;
         if (!ladder && !wallMode) return TerrainSnapshot.LadderOffset.ZERO;
-        AxisAlignedBB body = npc.getEntityBoundingBox();
+        AxisAlignedBB body = planningBody();
         EnumFacing wall = null;
         double surface = 0;
         Shape shape = ladder ? LegacyCollision.shape(level.getBlockState(rung),level,rung,npc) : null;
@@ -140,6 +148,10 @@ final class TerrainSampler {
     }
 
     BlockPos feetPosition(Entity entity) {
+        if (entity == npc && ((IDataAIPathfinding)npc.ais).npcpathfindinglegacy$getMode() == 2 && AttachmentState.of(npc).attached()) {
+            SupportDirection up = AttachmentState.of(npc).up();
+            return new BlockPos(npc.posX + up.x * 0.05,npc.posY + up.y * 0.05,npc.posZ + up.z * 0.05);
+        }
         double actualY = entity.getEntityBoundingBox().minY;
         BlockPos pos = new BlockPos(entity.posX, actualY + 0.05, entity.posZ);
         // Wide bodies can have their centers outside the logical ladder/wall column.
@@ -209,6 +221,7 @@ final class TerrainSampler {
     }
 
     BlockPos resolveTarget(BlockPos requested, boolean wallMode) {
+        if (wallMode) for (SupportDirection up : SupportDirection.values()) if (surfaceValid(requested,up)) return requested;
         if (!loaded(requested) || standable(requested, true)
             || wallMode && bodyClear(requested) && wallDirection(requested) != null) return requested;
         BlockPos best = null;
@@ -219,7 +232,8 @@ final class TerrainSampler {
                     if (radius > 0 && Math.max(Math.abs(dx), Math.abs(dz)) != radius) continue;
                     for (int dy = -3; dy <= 3; dy++) {
                         BlockPos candidate = requested.add(dx, dy, dz);
-                        if (!standable(candidate, true) && !(wallMode && bodyClear(candidate) && wallDirection(candidate) != null)) continue;
+                        if (!standable(candidate, true) && !(wallMode && java.util.Arrays.stream(SupportDirection.values())
+                            .anyMatch(up -> surfaceValid(candidate,up)))) continue;
                         double cost = candidate.distanceSq(requested) + Math.abs(dy) * 0.35;
                         if (cost < score) { score = cost; best = candidate; }
                     }
@@ -256,6 +270,12 @@ final class TerrainSampler {
 
     Builder begin(BlockPos start, BlockPos goal) { return new Builder(start, goal); }
 
+    private boolean surfaceValid(BlockPos cell,SupportDirection up) {
+        Vec3d foot = up == SupportDirection.UP ? new Vec3d(cell.getX()+0.5,standY(cell)+0.001,cell.getZ()+0.5)
+            : new Vec3d(cell.getX()+0.5-up.x*0.499,cell.getY()+0.5-up.y*0.499,cell.getZ()+0.5-up.z*0.499);
+        return AttachmentState.of(npc).valid(foot,up);
+    }
+
     boolean climbLineClear(BlockPos from, BlockPos to, boolean ladder) {
         EnumFacing wall = wallDirection(from);
         if (!ladder && (wall == null || wall != wallDirection(to))) return false;
@@ -282,6 +302,8 @@ final class TerrainSampler {
         private final byte[] sightBlocked;
         private final short[] supportHeights;
         private final Map<GridPos,TerrainSnapshot.LadderOffset> ladderOffsets = new HashMap<>();
+        private final Map<GridPos,SurfaceSnapshot.Cell> surfaceCells = new HashMap<>();
+        private final SupportDirection startUp;
         private final double width, actualHeight, depth;
         private int cursor;
 
@@ -299,10 +321,12 @@ final class TerrainSampler {
             sizeX = maxX - minX + 1; sizeY = Math.max(1, maxY - minY + 1); sizeZ = maxZ - minZ + 1;
             swimming = npc.ais != null && npc.ais.canSwim;
             blocks = new byte[sizeX * sizeY * sizeZ];
-            AxisAlignedBB body = npc.getEntityBoundingBox();
+            AxisAlignedBB body = ((IDataAIPathfinding)npc.ais).npcpathfindinglegacy$getMode() == 2
+                ? AttachmentState.of(npc).localBox() : npc.getEntityBoundingBox();
             width = body.maxX - body.minX; actualHeight = body.maxY - body.minY; depth = body.maxZ - body.minZ;
             int mode = ((IDataAIPathfinding) npc.ais).npcpathfindinglegacy$getMode();
             wallMode = mode == 2;
+            startUp = wallMode ? AttachmentState.of(npc).up() : SupportDirection.UP;
             sightBlocked = mode == 2 || mode == 4 || mode == 5 ? new byte[blocks.length] : null;
             supportHeights = new short[blocks.length];
         }
@@ -314,6 +338,17 @@ final class TerrainSampler {
                 int x = cursor % sizeX, z = cursor / sizeX % sizeZ, y = cursor / (sizeX * sizeZ);
                 pos.setPos(minimum.x() + x, minimum.y() + y, minimum.z() + z);
                 blocks[cursor] = (byte) classify(pos);
+                if (wallMode && loaded(pos)) {
+                    IBlockState state = level.getBlockState(pos);
+                    int faces = 0;
+                    if (Byte.toUnsignedInt(blocks[cursor]) != 0)
+                        for (EnumFacing direction : EnumFacing.values()) if (state.isSideSolid(level,pos,direction)) faces |= 1 << direction.ordinal();
+                    java.util.List<AxisAlignedBB> boxes = new java.util.ArrayList<>();
+                    if (Byte.toUnsignedInt(blocks[cursor]) == 0) boxes.add(new AxisAlignedBB(pos));
+                    else if (!interactableDoor(state)) state.addCollisionBoxToList(level,pos,
+                        new AxisAlignedBB(pos).grow(1),boxes,npc,false);
+                    surfaceCells.put(new GridPos(pos.getX(),pos.getY(),pos.getZ()),new SurfaceSnapshot.Cell(boxes,faces));
+                }
                 int below = cursor - sizeX * sizeZ;
                 if ((blocks[cursor] & TerrainSnapshot.LADDER) != 0
                     || below >= 0 && (blocks[below] & TerrainSnapshot.LADDER) != 0
@@ -336,8 +371,10 @@ final class TerrainSampler {
 
         TerrainSnapshot freeze() {
             if (cursor != blocks.length) throw new IllegalStateException("Incomplete snapshot");
-            return new TerrainSnapshot(minimum, sizeX, sizeY, sizeZ, swimming, blocks,
+            TerrainSnapshot result = new TerrainSnapshot(minimum, sizeX, sizeY, sizeZ, swimming, blocks,
                 width, actualHeight, depth, sightBlocked, supportHeights, ladderOffsets);
+            if (wallMode) result.setSurfaces(new SurfaceSnapshot(surfaceCells,width,actualHeight,depth,startUp));
+            return result;
         }
     }
 }

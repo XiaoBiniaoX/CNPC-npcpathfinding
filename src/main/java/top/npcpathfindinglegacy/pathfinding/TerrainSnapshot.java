@@ -31,6 +31,9 @@ public final class TerrainSnapshot {
         public double z() { return z; }
     }
     private final Map<GridPos,LadderOffset> ladderOffsets;
+    private top.npcpathfindinglegacy.attachment.SurfaceSnapshot surfaces;
+    public top.npcpathfindinglegacy.attachment.SurfaceSnapshot surfaces() { return surfaces; }
+    void setSurfaces(top.npcpathfindinglegacy.attachment.SurfaceSnapshot value) { surfaces=value; }
 
     public TerrainSnapshot(GridPos minimum, int sizeX, int sizeY, int sizeZ,
                            int bodyHeight, int bodyRadius, boolean swimming, byte[] blocks) {
