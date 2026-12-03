@@ -16,6 +16,7 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import noppes.npcs.entity.EntityNPCInterface;
 import top.npcpathfindinglegacy.NpcPathfindingConfig;
+import top.npcpathfindinglegacy.attachment.AttachmentState;
 
 /** All world queries live here and must run on the logical server thread. */
 final class TerrainSampler {
@@ -23,6 +24,11 @@ final class TerrainSampler {
     private final Level level;
 
     TerrainSampler(EntityNPCInterface npc, Level level) { this.npc = npc; this.level = level; }
+
+    private AABB planningBody() {
+        return npc.ais instanceof IDataAIPathfinding data && data.npcpathfindinglegacy$getMode() == 2
+            ? AttachmentState.of(npc).localBox() : npc.getBoundingBox();
+    }
 
     boolean loaded(BlockPos pos) {
         return pos != null && pos.getY() >= level.getMinBuildHeight()
@@ -71,7 +77,7 @@ final class TerrainSampler {
 
     boolean bodyClear(BlockPos feet) {
         double floor = GroundSurface.bodyY(level, feet);
-        AABB body = npc.getBoundingBox();
+        AABB body = planningBody();
         TerrainSnapshot.NodeOffset offset = nodeOffset(feet);
         double halfX = body.getXsize() / 2, halfZ = body.getZsize() / 2;
         for (int y = feet.getY(); y <= (int)Math.floor(floor + body.getYsize() - 1.0E-6); y++) {
@@ -103,7 +109,7 @@ final class TerrainSampler {
         boolean ladder = (classify(rung) & TerrainSnapshot.LADDER) != 0;
         boolean wallMode = ((IDataAIPathfinding) npc.ais).npcpathfindinglegacy$getMode() == 2;
         if (!ladder && !wallMode) return TerrainSnapshot.NodeOffset.ZERO;
-        AABB body = npc.getBoundingBox();
+        AABB body = planningBody();
         Direction wall = null;
         double surface = 0;
         if (ladder) {
@@ -143,6 +149,11 @@ final class TerrainSampler {
     }
 
     BlockPos feetPosition(Entity entity) {
+        if (entity == npc && npc.ais instanceof IDataAIPathfinding data
+            && data.npcpathfindinglegacy$getMode() == 2 && AttachmentState.of(npc).attached()) {
+            var up = AttachmentState.of(npc).up();
+            return BlockPos.containing(npc.getX() + up.x * 0.05, npc.getY() + up.y * 0.05, npc.getZ() + up.z * 0.05);
+        }
         double actualY = entity.getBoundingBox().minY;
         BlockPos pos = BlockPos.containing(entity.getX(), actualY + 0.05, entity.getZ());
         // Wide models can occupy an attachment cell while their center stays in the next cell.
@@ -208,6 +219,14 @@ final class TerrainSampler {
         return null;
     }
 
+    BlockPos wallSupportBlock(BlockPos feet, Direction wall) {
+        BlockPos side = feet.relative(wall);
+        Direction face = wall.getOpposite();
+        if (loaded(side) && level.getBlockState(side).isFaceSturdy(level, side, face)) return side;
+        BlockPos above = side.above();
+        return loaded(above) && level.getBlockState(above).isFaceSturdy(level, above, face) ? above : side;
+    }
+
     BlockPos resolveTarget(BlockPos requested, boolean wallMode) {
         if (!loaded(requested) || standable(requested, true)
             || wallMode && bodyClear(requested) && wallDirection(requested) != null) return requested;
@@ -230,7 +249,7 @@ final class TerrainSampler {
         return requested;
     }
 
-    int bodyHeight() { return Math.max(1, (int)Math.ceil(npc.getBoundingBox().getYsize())); }
+    int bodyHeight() { return Math.max(1, (int)Math.ceil(planningBody().getYsize())); }
 
     boolean groundLineClear(Vec3 from, Vec3 to) {
         if (Math.abs(from.y - to.y) > 0.05) return false;
@@ -239,7 +258,7 @@ final class TerrainSampler {
             Vec3 point = from.lerp(to, i / (double) samples);
             BlockPos feet = BlockPos.containing(point.x, point.y + 0.05, point.z);
             if (!standable(feet, false) || Math.abs(standY(feet) - point.y) > 0.05) return false;
-            AABB bounds = npc.getBoundingBox();
+            AABB bounds = planningBody();
             double halfX = bounds.getXsize() / 2, halfZ = bounds.getZsize() / 2;
             AABB body = new AABB(point.x - halfX, point.y + 1.0E-5,
                 point.z - halfZ, point.x + halfX,
@@ -298,7 +317,7 @@ final class TerrainSampler {
                 Math.max(start.getY(), goal.getY()) + 5 + bodyHeight()));
             minimum = new GridPos(minX, minY, minZ);
             sizeX = maxX - minX + 1; sizeY = Math.max(1, maxY - minY + 1); sizeZ = maxZ - minZ + 1;
-            AABB bounds = npc.getBoundingBox();
+            AABB bounds = planningBody();
             actualHeight = bounds.getYsize(); widthX = bounds.getXsize(); widthZ = bounds.getZsize();
             swimming = npc.ais != null && npc.ais.canSwim;
             blocks = new byte[sizeX * sizeY * sizeZ];

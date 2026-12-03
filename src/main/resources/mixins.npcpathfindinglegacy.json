@@ -12,6 +12,9 @@
     "MixinNpcWandDefaultPathfinding",
     "MixinScriptContainer",
     "MixinEntityNPCInterface",
+    "MixinNpcAttachment",
+    "MixinEntityAttachment",
+    "MixinMobAttachment",
     "MixinEntityPathfindingHooks",
     "MixinMobTraffic",
     "MixinLeapAtTargetGoal",
@@ -27,7 +30,8 @@
     "MixinFormationInteraction"
   ],
   "client": [
-    "client.MixinGuiNpcAI"
+    "client.MixinGuiNpcAI",
+    "client.MixinAttachmentRenderer"
   ],
   "server": [],
   "injectors": {

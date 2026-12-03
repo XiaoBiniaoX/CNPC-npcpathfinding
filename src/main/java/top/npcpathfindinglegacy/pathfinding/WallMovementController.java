@@ -5,6 +5,8 @@ import net.minecraft.core.Direction;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
 import noppes.npcs.entity.EntityNPCInterface;
+import top.npcpathfindinglegacy.attachment.AttachmentState;
+import top.npcpathfindinglegacy.attachment.SupportDirection;
 import top.npcpathfindinglegacy.pathfinding.PlannedRoute.Action;
 
 /** Wall attachment and ledge exit; never launches parkour or enables sprinting. */
@@ -19,19 +21,39 @@ final class WallMovementController {
     }
 
     void reset() { climbMotion = null; }
-    boolean directMovement() { return climbMotion != null; }
+    boolean directMovement() { return climbMotion != null || AttachmentState.of(npc).attached(); }
 
     void follow() {
-        reset(); npc.setSprinting(false);
+        reset();
         Vec3 target = navigation.nextPosition();
         if (navigation.nextAction() != Action.WALL) {
-            npc.getMoveControl().setWantedPosition(target.x, target.y, target.z, Math.min(1, navigation.moveSpeed()));
+            boolean sprint = navigation.maySprint();
+            npc.setSprinting(sprint);
+            double scale = sprint ? 1.15 : 1.0;
+            npc.getMoveControl().setWantedPosition(target.x, target.y, target.z,
+                Math.min(sprint ? 1.15 : 1.0, navigation.moveSpeed() * scale));
             return;
         }
         BlockPos feet = navigation.currentFeetPos();
         Direction wall = terrain.wallDirection(feet);
         if (wall == null) wall = terrain.wallDirection(feet.below());
         if (wall == null && !npc.onGround()) { navigation.recoverJump(null, null); return; }
+        if (wall != null) {
+            AttachmentState state = AttachmentState.of(npc);
+            SupportDirection normal = SupportDirection.from(wall.getOpposite());
+            BlockPos support = terrain.wallSupportBlock(feet, wall);
+            if (state.attached() && state.up() != normal) state.detach();
+            if (!state.attached() && !state.attachFromWallAnchor(normal, npc.position(), support)) {
+                navigation.recoverJump(null, null);
+                return;
+            }
+            if (state.attached() && state.up() == normal) {
+                if (!state.drive(target, normal, navigation.moveSpeed())) navigation.recoverJump(null, null);
+                climbMotion = state.motion();
+                return;
+            }
+        }
+        npc.setSprinting(false);
         double dx = target.x - npc.getX(), dz = target.z - npc.getZ();
         double dy = target.y - npc.getBoundingBox().minY;
         double horizontal = Math.sqrt(dx * dx + dz * dz);
@@ -48,19 +70,27 @@ final class WallMovementController {
         }
         if (ledgeExit && npc.getBoundingBox().minY < target.y + 0.02) { x = 0; z = 0; }
         // The clearance target already positions the body beside the wall.
-        climbMotion = new Vec3(x, y, z);
+        double sprintScale = navigation.maySprint() ? 1.3 : 1.0;
+        climbMotion = new Vec3(x * sprintScale, y * sprintScale, z * sprintScale);
         applyClimb();
     }
 
     private void applyClimb() {
-        navigation.haltMovement(); npc.setDeltaMovement(climbMotion);
+        navigation.haltMovement();
+        npc.setSprinting(navigation.maySprint() && climbMotion.lengthSqr() > 1.0E-6);
+        npc.setDeltaMovement(climbMotion);
         npc.fallDistance = 0; npc.hasImpulse = true;
     }
 
-    void hold() { climbMotion = Vec3.ZERO; applyClimb(); }
+    void hold() {
+        climbMotion = Vec3.ZERO;
+        if (AttachmentState.of(npc).attached()) AttachmentState.of(npc).setMotion(Vec3.ZERO);
+        applyClimb();
+    }
 
     void applyPostAiMovement() {
-        npc.setSprinting(false);
+        npc.setSprinting(navigation.maySprint() && climbMotion != null && climbMotion.lengthSqr() > 1.0E-6);
+        if (AttachmentState.of(npc).attached()) npc.setJumping(false);
         if (climbMotion != null) applyClimb();
     }
 }
